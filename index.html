@@ -838,15 +838,26 @@ function drawVisualizer(t){
   const dt=Math.min((t-ambientLast)/1000||0,.04);ambientLast=t;
   const rpmFactor=Math.max(0,Math.min(1,liveRpm/4200));
   const loadFactor=liveLoad==null?0:Math.max(0,Math.min(1,liveLoad/100));
-  const thermal=liveCoolant==null?liveOilTemp:liveCoolant;
-  const heat=thermal==null?0:Math.max(0,Math.min(1,(thermal-55)/55));
+
+  // 상태색은 의도적으로 즉시 전환해 주행 중에도 곁눈으로 구분되게 합니다.
+  // 냉각수 데이터가 없거나 70°C 미만이면 예열 상태(무채색)로 표시합니다.
+  const coolantReady=liveCoolant!=null&&Number.isFinite(Number(liveCoolant))&&Number(liveCoolant)>=70;
+  // RPM만 높고 부하가 낮은 무부하 회전은 고부하 색상으로 취급하지 않습니다.
+  const highLoad=liveLoad!=null&&Number.isFinite(Number(liveLoad))&&
+    (liveLoad>=80||(liveRpm>=3500&&liveLoad>=65));
+  const palette=!coolantReady
+    ? {r:145,g:151,b:158}
+    : highLoad
+      ? {r:255,g:45,b:145}
+      : {r:34,g:205,b:205};
+  const red=palette.r,green=palette.g,blue=palette.b;
+
   ambientPhase+=dt*(.34+rpmFactor*1.15+loadFactor*.55);
   $('ambientSpeed').textContent=Math.round(liveSpeed).toString();
   $('ambientRpm').textContent=Math.round(liveRpm).toLocaleString('en-US');
 
-  // Coolant temperature gradually shifts the energy field from cool teal to warm amber.
-  const red=Math.round(35+heat*185), green=Math.round(155-heat*35), blue=Math.round(112-heat*95);
-  vizCtx.fillStyle='rgba(2,8,7,.25)';vizCtx.fillRect(0,0,w,h);
+  // 상태색은 블렌딩하지 않고 즉시 바꾸며, 잔상만 짧게 남깁니다.
+  vizCtx.fillStyle='rgba(2,8,7,.48)';vizCtx.fillRect(0,0,w,h);
   const cx=w*.5,cy=h*.52,amp=h*(.075+rpmFactor*.085+loadFactor*.045),flow=.12+rpmFactor*.55+loadFactor*.32;
   for(let band=0;band<5;band++){
     vizCtx.beginPath();
@@ -855,9 +866,9 @@ function drawVisualizer(t){
       const y=cy+(band-2)*amp*.22+Math.sin(nx*8.5+ambientPhase*(.7+band*.08)+band)*amp*env*.58+Math.sin(nx*19-ambientPhase*.34+band*1.7)*amp*.12;
       if(x===0)vizCtx.moveTo(x,y);else vizCtx.lineTo(x,y);
     }
-    vizCtx.strokeStyle='rgba('+red+','+green+','+blue+','+(.055+band*.012+rpmFactor*.025)+')';
-    vizCtx.lineWidth=1+band*.65;vizCtx.shadowBlur=12+rpmFactor*20;
-    vizCtx.shadowColor='rgba('+red+','+green+','+blue+',.28)';vizCtx.stroke();
+    vizCtx.strokeStyle='rgba('+red+','+green+','+blue+','+(.105+band*.022+rpmFactor*.025)+')';
+    vizCtx.lineWidth=1+band*.65;vizCtx.shadowBlur=14+rpmFactor*22;
+    vizCtx.shadowColor='rgba('+red+','+green+','+blue+',.48)';vizCtx.stroke();
   }
   vizCtx.shadowBlur=0;
   for(const p of ambientParticles){
@@ -867,14 +878,19 @@ function drawVisualizer(t){
     const center=cy+Math.sin(nx*8.5+ambientPhase)*amp*env*.58;
     const y=center+(p.v-.5)*h*(.18+p.z*.42)+Math.sin(nx*19-ambientPhase*.34+p.seed)*amp*.12;
     const twinkle=.55+.45*Math.sin(ambientPhase*1.6+p.seed),r=p.size*p.z*(.7+rpmFactor*.18);
+    const pr=Math.min(255,red+Math.round(twinkle*24));
+    const pg=Math.min(255,green+Math.round(twinkle*24));
+    const pb=Math.min(255,blue+Math.round(twinkle*24));
     vizCtx.beginPath();vizCtx.arc(x,y,Math.max(.35,r),0,Math.PI*2);
-    vizCtx.fillStyle='rgba('+red+','+(green+Math.round(twinkle*45))+','+(blue+Math.round(twinkle*38))+','+(.18+p.z*.62)*twinkle+')';
-    vizCtx.shadowBlur=3+p.z*12;vizCtx.shadowColor='rgba('+red+','+green+','+blue+',.7)';vizCtx.fill();
-    if(p.z>.78&&twinkle>.92){vizCtx.beginPath();vizCtx.moveTo(x-r*4,y);vizCtx.lineTo(x+r*4,y);vizCtx.strokeStyle='rgba(190,255,220,.22)';vizCtx.lineWidth=.6;vizCtx.stroke();}
+    vizCtx.fillStyle='rgba('+pr+','+pg+','+pb+','+(.25+p.z*.62)*twinkle+')';
+    vizCtx.shadowBlur=4+p.z*14;vizCtx.shadowColor='rgba('+red+','+green+','+blue+',.85)';vizCtx.fill();
+    if(p.z>.78&&twinkle>.92){vizCtx.beginPath();vizCtx.moveTo(x-r*4,y);vizCtx.lineTo(x+r*4,y);vizCtx.strokeStyle='rgba(225,255,255,.34)';vizCtx.lineWidth=.6;vizCtx.stroke();}
   }
   vizCtx.shadowBlur=0;
   const glow=vizCtx.createRadialGradient(cx,cy,0,cx,cy,Math.max(w,h)*.62);
-  glow.addColorStop(0,'rgba('+red+','+green+','+blue+',.12)');glow.addColorStop(.48,'rgba(4,44,30,.07)');glow.addColorStop(1,'rgba(0,0,0,0)');
+  glow.addColorStop(0,'rgba('+red+','+green+','+blue+',.19)');
+  glow.addColorStop(.48,'rgba('+red+','+green+','+blue+',.045)');
+  glow.addColorStop(1,'rgba(0,0,0,0)');
   vizCtx.fillStyle=glow;vizCtx.fillRect(0,0,w,h);
   ambientFrame=requestAnimationFrame(drawVisualizer);
 }
