@@ -810,6 +810,25 @@ let liveRpm = 0, liveSpeed = 0, liveCoolant = null;
 let liveOilTemp = null, liveLoad = null, liveVoltage = null, liveBoost = null;
 let ambientParticles = [], ambientPhase = 0, ambientLast = 0, ambientFrame = 0;
 const telemetryChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('essenza-obd-telemetry') : null;
+let telemetryStorageLastWrite=0, telemetryStorageTimer=null, telemetryStoragePacket=null;
+function persistTelemetry(packet){
+  telemetryStoragePacket=packet;
+  const now=Date.now();
+  const wait=300-(now-telemetryStorageLastWrite);
+  if(wait<=0){
+    if(telemetryStorageTimer){clearTimeout(telemetryStorageTimer);telemetryStorageTimer=null;}
+    try { localStorage.setItem('essenza-obd-telemetry', JSON.stringify(telemetryStoragePacket)); } catch(e) {}
+    telemetryStorageLastWrite=now;
+    return;
+  }
+  if(!telemetryStorageTimer){
+    telemetryStorageTimer=setTimeout(()=>{
+      telemetryStorageTimer=null;
+      telemetryStorageLastWrite=Date.now();
+      try { localStorage.setItem('essenza-obd-telemetry', JSON.stringify(telemetryStoragePacket)); } catch(e) {}
+    },wait);
+  }
+}
 function publishTelemetry(){
   const packet = {
     source:'essenza-obd', timestamp:Date.now(),
@@ -817,7 +836,7 @@ function publishTelemetry(){
     rpm:liveRpm, speed:liveSpeed, coolant:liveCoolant,
     oilTemp:liveOilTemp, load:liveLoad, voltage:liveVoltage, boost:liveBoost
   };
-  try { localStorage.setItem('essenza-obd-telemetry', JSON.stringify(packet)); } catch(e) {}
+  persistTelemetry(packet);
   if(telemetryChannel) telemetryChannel.postMessage(packet);
 }
 
@@ -846,10 +865,17 @@ function updateAmbientClock(){
 }
 updateAmbientClock();setInterval(updateAmbientClock,1000);
 
+const VISUALIZER_FRAME_INTERVAL=1000/30;
 function drawVisualizer(t){
+  if(document.hidden){ambientFrame=0;return;}
+  if(ambientLast && t-ambientLast<VISUALIZER_FRAME_INTERVAL){
+    ambientFrame=requestAnimationFrame(drawVisualizer);
+    return;
+  }
   const w=vizCanvas.clientWidth,h=vizCanvas.clientHeight;
   if(!w||!h){ambientFrame=requestAnimationFrame(drawVisualizer);return;}
-  const dt=Math.min((t-ambientLast)/1000||0,.04);ambientLast=t;
+  const dt=ambientLast?Math.min((t-ambientLast)/1000,.04):0;
+  ambientLast=t;
   const rpmFactor=Math.max(0,Math.min(1,liveRpm/4200));
   const loadFactor=liveLoad==null?0:Math.max(0,Math.min(1,liveLoad/100));
 
@@ -884,10 +910,8 @@ function drawVisualizer(t){
       if(x===0)vizCtx.moveTo(x,y);else vizCtx.lineTo(x,y);
     }
     vizCtx.strokeStyle='rgba('+red+','+green+','+blue+','+(.105+band*.022+rpmFactor*.025)+')';
-    vizCtx.lineWidth=1+band*.65;vizCtx.shadowBlur=14+rpmFactor*22;
-    vizCtx.shadowColor='rgba('+red+','+green+','+blue+',.48)';vizCtx.stroke();
+    vizCtx.lineWidth=1+band*.65;vizCtx.stroke();
   }
-  vizCtx.shadowBlur=0;
   for(const p of ambientParticles){
     p.u+=dt*flow*(.012+p.z*.035);
     if(p.u>1.08){p.u=-.08;p.v=Math.random();}
@@ -900,10 +924,9 @@ function drawVisualizer(t){
     const pb=Math.min(255,blue+Math.round(twinkle*24));
     vizCtx.beginPath();vizCtx.arc(x,y,Math.max(.35,r),0,Math.PI*2);
     vizCtx.fillStyle='rgba('+pr+','+pg+','+pb+','+(.25+p.z*.62)*twinkle+')';
-    vizCtx.shadowBlur=4+p.z*14;vizCtx.shadowColor='rgba('+red+','+green+','+blue+',.85)';vizCtx.fill();
+    vizCtx.fill();
     if(p.z>.78&&twinkle>.92){vizCtx.beginPath();vizCtx.moveTo(x-r*4,y);vizCtx.lineTo(x+r*4,y);vizCtx.strokeStyle='rgba(225,255,255,.34)';vizCtx.lineWidth=.6;vizCtx.stroke();}
   }
-  vizCtx.shadowBlur=0;
   const glow=vizCtx.createRadialGradient(cx,cy,0,cx,cy,Math.max(w,h)*.62);
   glow.addColorStop(0,'rgba('+red+','+green+','+blue+',.19)');
   glow.addColorStop(.48,'rgba('+red+','+green+','+blue+',.045)');
@@ -911,8 +934,24 @@ function drawVisualizer(t){
   vizCtx.fillStyle=glow;vizCtx.fillRect(0,0,w,h);
   ambientFrame=requestAnimationFrame(drawVisualizer);
 }
+function startVisualizer(){
+  if(!ambientFrame&&!document.hidden){
+    ambientLast=0;
+    ambientFrame=requestAnimationFrame(drawVisualizer);
+  }
+}
+function stopVisualizer(){
+  if(ambientFrame){
+    cancelAnimationFrame(ambientFrame);
+    ambientFrame=0;
+  }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) stopVisualizer();
+  else startVisualizer();
+});
 vizCtx.fillStyle='#030908';vizCtx.fillRect(0,0,vizCanvas.width,vizCanvas.height);
-ambientFrame=requestAnimationFrame(drawVisualizer);
+startVisualizer();
 
 async function toggleAmbientFullscreen(){
   try{
