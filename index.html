@@ -635,31 +635,31 @@ body.is-connected .bottom-controls{
       <div class="rpm-arc-box">
         <svg class="rpm-svg" viewBox="0 18 200 96" aria-label="RPM Gauge">
           <!-- 숫자와 두꺼운 링을 제거한 미니멀 눈금. 끝부분은 레드존 -->
-          <line x1="41.00" y1="105.00" x2="28.00" y2="105.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line x1="37.54" y1="96.78" x2="28.62" y2="95.60" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="39.15" y1="88.69" x2="30.45" y2="86.37" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="41.80" y1="80.89" x2="33.48" y2="77.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="48.90" y1="75.50" x2="37.65" y2="69.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line x1="50.02" y1="66.65" x2="42.88" y2="61.17" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="55.45" y1="60.45" x2="49.09" y2="54.09" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="61.65" y1="55.02" x2="56.17" y2="47.88" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="70.50" y1="53.90" x2="64.00" y2="42.65" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line x1="75.89" y1="46.80" x2="72.45" y2="38.48" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="83.69" y1="44.15" x2="81.37" y2="35.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="91.78" y1="42.54" x2="90.60" y2="33.62" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="100.00" y1="46.00" x2="100.00" y2="33.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line x1="108.22" y1="42.54" x2="109.40" y2="33.62" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="116.31" y1="44.15" x2="118.63" y2="35.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="124.11" y1="46.80" x2="127.55" y2="38.48" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="129.50" y1="53.90" x2="136.00" y2="42.65" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line x1="138.35" y1="55.02" x2="143.83" y2="47.88" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="144.55" y1="60.45" x2="150.91" y2="54.09" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="149.98" y1="66.65" x2="157.12" y2="61.17" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line x1="151.10" y1="75.50" x2="162.35" y2="69.00" stroke="#ff3b47" stroke-width="1.8" stroke-linecap="round" opacity="1"/>
-          <line x1="158.20" y1="80.89" x2="166.52" y2="77.45" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
-          <line x1="160.85" y1="88.69" x2="169.55" y2="86.37" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
-          <line x1="162.46" y1="96.78" x2="171.38" y2="95.60" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
-          <line x1="159.00" y1="105.00" x2="172.00" y2="105.00" stroke="#ff3b47" stroke-width="1.8" stroke-linecap="round" opacity="1"/>
+          <line class="rpm-tick" data-rpm-index="0" x1="41.00" y1="105.00" x2="28.00" y2="105.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
+          <line class="rpm-tick" data-rpm-index="1" x1="37.54" y1="96.78" x2="28.62" y2="95.60" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="2" x1="39.15" y1="88.69" x2="30.45" y2="86.37" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="3" x1="41.80" y1="80.89" x2="33.48" y2="77.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="4" x1="48.90" y1="75.50" x2="37.65" y2="69.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
+          <line class="rpm-tick" data-rpm-index="5" x1="50.02" y1="66.65" x2="42.88" y2="61.17" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="6" x1="55.45" y1="60.45" x2="49.09" y2="54.09" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="7" x1="61.65" y1="55.02" x2="56.17" y2="47.88" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="8" x1="70.50" y1="53.90" x2="64.00" y2="42.65" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
+          <line class="rpm-tick" data-rpm-index="9" x1="75.89" y1="46.80" x2="72.45" y2="38.48" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="10" x1="83.69" y1="44.15" x2="81.37" y2="35.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="11" x1="91.78" y1="42.54" x2="90.60" y2="33.62" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="12" x1="100.00" y1="46.00" x2="100.00" y2="33.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
+          <line class="rpm-tick" data-rpm-index="13" x1="108.22" y1="42.54" x2="109.40" y2="33.62" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="14" x1="116.31" y1="44.15" x2="118.63" y2="35.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="15" x1="124.11" y1="46.80" x2="127.55" y2="38.48" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="16" x1="129.50" y1="53.90" x2="136.00" y2="42.65" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
+          <line class="rpm-tick" data-rpm-index="17" x1="138.35" y1="55.02" x2="143.83" y2="47.88" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="18" x1="144.55" y1="60.45" x2="150.91" y2="54.09" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="19" x1="149.98" y1="66.65" x2="157.12" y2="61.17" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="20" x1="151.10" y1="75.50" x2="162.35" y2="69.00" stroke="#ff3b47" stroke-width="1.8" stroke-linecap="round" opacity="1"/>
+          <line class="rpm-tick" data-rpm-index="21" x1="158.20" y1="80.89" x2="166.52" y2="77.45" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
+          <line class="rpm-tick" data-rpm-index="22" x1="160.85" y1="88.69" x2="169.55" y2="86.37" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
+          <line class="rpm-tick" data-rpm-index="23" x1="162.46" y1="96.78" x2="171.38" y2="95.60" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
+          <line class="rpm-tick" data-rpm-index="24" x1="159.00" y1="105.00" x2="172.00" y2="105.00" stroke="#ff3b47" stroke-width="1.8" stroke-linecap="round" opacity="1"/>
         </svg>
 
         <!-- [세로 모드] 아크 내부 RPM 수치 -->
@@ -929,7 +929,15 @@ function updateRpm(rpm, maxRpm = 8000) {
   publishTelemetry();
   $('rpmVal').textContent = rVal.toLocaleString('en-US');
   $('rpmValL').textContent = rVal.toLocaleString('en-US');
-  // RPM은 중앙 숫자로 표시하고, 반원은 고정 눈금만 유지합니다.
+  // 현재 RPM까지 눈금이 채워집니다. 레드존은 활성화될 때만 선명하게 강조합니다.
+  document.querySelectorAll('.rpm-tick').forEach(tick => {
+    const index = Number(tick.dataset.rpmIndex);
+    const active = (rVal / maxRpm) * 24 >= index;
+    const redZone = index >= 19;
+    tick.setAttribute('stroke', active ? (redZone ? '#ff3b47' : '#00e699') : (redZone ? '#ff3b47' : '#52615b'));
+    tick.setAttribute('opacity', active ? '1' : (redZone ? '.38' : (index % 4 === 0 ? '.9' : '.62')));
+    tick.setAttribute('stroke-width', active ? (index % 4 === 0 ? '2.2' : '1.6') : (index % 4 === 0 ? '1.8' : '1.2'));
+  });
   currentIntensity = Math.min(1.0, 0.3 + (rVal / maxRpm) * 0.7);
 }
 
