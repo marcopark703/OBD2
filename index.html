@@ -843,8 +843,11 @@ function drawVisualizer(t){
   // 냉각수 데이터가 없거나 70°C 미만이면 예열 상태(무채색)로 표시합니다.
   const coolantReady=liveCoolant!=null&&Number.isFinite(Number(liveCoolant))&&Number(liveCoolant)>=70;
   // RPM만 높고 부하가 낮은 무부하 회전은 고부하 색상으로 취급하지 않습니다.
-  const highLoad=liveLoad!=null&&Number.isFinite(Number(liveLoad))&&
-    (liveLoad>=80||(liveRpm>=3500&&liveLoad>=65));
+  const highLoad=
+    (liveLoad!=null&&Number.isFinite(Number(liveLoad))&&liveLoad>=80)||
+    liveRpm>=3000||
+    liveSpeed>=100||
+    (liveBoost!=null&&Number.isFinite(Number(liveBoost))&&liveBoost>1.0);
   const palette=!coolantReady
     ? {r:145,g:151,b:158}
     : highLoad
