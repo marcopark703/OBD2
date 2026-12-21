@@ -884,7 +884,7 @@ function drawVisualizer(t){
   const coolantReady=liveCoolant!=null&&Number.isFinite(Number(liveCoolant))&&Number(liveCoolant)>=70;
   // RPM만 높고 부하가 낮은 무부하 회전은 고부하 색상으로 취급하지 않습니다.
   const highLoad=
-    (liveLoad!=null&&Number.isFinite(Number(liveLoad))&&liveLoad>=80)||
+    (liveLoad!=null&&Number.isFinite(Number(liveLoad))&&liveLoad>=85)||
     liveRpm>=3000||
     liveSpeed>=100||
     (liveBoost!=null&&Number.isFinite(Number(liveBoost))&&liveBoost>1.0);
