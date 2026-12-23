@@ -1,7 +1,7 @@
-/* OBD2 Virtual Drive Sound Engine — v2.5.3 (Taycan Electric Glide Revived)
+/* OBD2 Virtual Drive Sound Engine — v2.5.4 (Inverse Wobble Curve on Both Glide & Synth)
  * Pure Web Audio API · 115Hz HPF (zero cabin resonance)
- * 01 Electric Glide: Taycan-style 4-octave Shepard Tone (130–2080Hz) with inverse wobble curve
- *   (fixed 1.9Hz gentle shimmer at low speed → silky flat glide at higher speed, zero helicopter chop).
+ * 01 Electric Glide: Taycan-style 4-octave Shepard Tone (130–2080Hz) + inverse wobble curve
+ * 02 Future Synth: Warm 5th SF synth + inverse chorus detune & fixed 2.0Hz shimmer → flat at ≥62 km/h
  * Suspends AudioContext when OFF or silent so Android Auto & YouTube Music keep clean AudioFocus.
  */
 (function (global) {
@@ -161,27 +161,41 @@
     avas = { bus, out, lp, layers, bodyOsc, bodyLP, bodyGain, lfoDepth };
   }
 
-  /* 02 Future Synth — benchmark loudness, clean single-center harmonic stack (no beat wobble) */
+  /* 02 Future Synth — benchmark loudness + inverse wobble curve
+   * Low speed (≤22 km/h): subtle ±4.5¢ detune width + fixed 2.0Hz shimmer
+   * High speed (≥62 km/h): detune → 0¢ & shimmer → 0 (silky flat glide!)
+   */
   function buildFuture() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.9;
     lp.connect(out);
     const defs = [
-      ['sawtooth', 1.0, 0.36, 0],
+      ['sawtooth', 1.0, 0.22, -1],
+      ['sawtooth', 1.0, 0.22, 1],
       ['triangle', 1.5, 0.22, 0],
       ['sine', 2.0, 0.10, 0]
     ];
-    const oscs = defs.map(([type, ratio, amp, detune]) => {
+    const oscs = defs.map(([type, ratio, amp, detuneSign]) => {
       const osc = ctx.createOscillator();
       osc.type = type;
-      osc.detune.value = detune;
+      osc.detune.value = detuneSign * 4.5;
       osc.frequency.value = 180 * ratio;
       const g = ctx.createGain(); g.gain.value = amp;
       osc.connect(g); g.connect(lp); osc.start();
-      return { osc, ratio };
+      return { osc, ratio, detuneSign };
     });
-    fut = { bus, out, lp, oscs };
+
+    const shimmerNode = ctx.createGain(); shimmerNode.gain.value = 1.0;
+    out.disconnect();
+    out.connect(shimmerNode);
+    shimmerNode.connect(bus);
+    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 2.0;
+    const lfoDepth = ctx.createGain(); lfoDepth.gain.value = 0;
+    lfo.connect(lfoDepth); lfoDepth.connect(shimmerNode.gain);
+    lfo.start();
+
+    fut = { bus, out, lp, oscs, lfoDepth };
   }
 
   /* 03 Turbo Air — NO continuous engine drone! Pure spool breath + lift-off air release */
@@ -372,12 +386,16 @@
     avas.lfoDepth.gain.setTargetAtTime(0.075 * lowSpeedMotion, now, 0.18);
     avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
-    // 02 Future Synth — PURE SPEED ONLY (benchmark loudness · smooth sci-fi glide)
+    // 02 Future Synth — PURE SPEED + Inverse Wobble Curve (benchmark loudness)
     const futBase = lerp(160, 330, Math.pow(spdNorm, 0.88));
-    fut.oscs.forEach(({ osc, ratio }) => {
+    fut.oscs.forEach(({ osc, ratio, detuneSign }) => {
       osc.frequency.setTargetAtTime(futBase * ratio, now, SMOOTH);
+      if (detuneSign !== 0) {
+        osc.detune.setTargetAtTime(detuneSign * 4.5 * lowSpeedMotion, now, 0.18);
+      }
     });
     fut.lp.frequency.setTargetAtTime(lerp(580, 1280, spdNorm), now, SMOOTH);
+    fut.lfoDepth.gain.setTargetAtTime(0.068 * lowSpeedMotion, now, 0.18);
     fut.out.gain.setTargetAtTime(env * 0.30, now, SMOOTH);
 
     // 03 Turbo Air — silent cruise (no noise drone!); pure RPM-drop random releases
