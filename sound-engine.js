@@ -1,5 +1,7 @@
-/* OBD2 Virtual Drive Sound Engine — v2.5.2 (Zero-Wobble Speed Edition)
- * Pure Web Audio API · 115Hz HPF (zero cabin resonance) · Zero LFO/detune beat wobble
+/* OBD2 Virtual Drive Sound Engine — v2.5.3 (Taycan Electric Glide Revived)
+ * Pure Web Audio API · 115Hz HPF (zero cabin resonance)
+ * 01 Electric Glide: Taycan-style 4-octave Shepard Tone (130–2080Hz) with inverse wobble curve
+ *   (fixed 1.9Hz gentle shimmer at low speed → silky flat glide at higher speed, zero helicopter chop).
  * Suspends AudioContext when OFF or silent so Android Auto & YouTube Music keep clean AudioFocus.
  */
 (function (global) {
@@ -117,27 +119,46 @@
     } catch (_) {}
   }
 
-  /* 01 AVAS Space — smooth parking-lot EV spaceship hum (zero LFO chop, zero detune wobble) */
+  /* 01 Electric Glide — Taycan-style 4-octave Shepard Tone (130–2080Hz)
+   * Inverse wobble curve: gentle fixed 1.9Hz shimmer at low speed → fades to 0 as speed rises.
+   */
   function buildAvas() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1150; lp.Q.value = 0.7;
+    // Taycan philosophy: smooth ceiling below 2.2kHz (no dentist-drill whine)
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 950; lp.Q.value = 0.7;
     lp.connect(out);
-    const defs = [
-      ['sine', 1.0, 0.68, 0],
-      ['triangle', 1.5, 0.22, 0],
-      ['sine', 2.0, 0.10, 0]
-    ];
-    const oscs = defs.map(([type, ratio, amp, detune]) => {
+
+    // 4-octave Shepard Tone layers (base 130Hz to dodge cabin resonance below 115Hz)
+    const layers = [0, 1, 2, 3].map(() => {
       const osc = ctx.createOscillator();
-      osc.type = type;
-      osc.detune.value = detune;
-      osc.frequency.value = 210 * ratio;
-      const g = ctx.createGain(); g.gain.value = amp;
+      osc.type = 'sine';
+      osc.frequency.value = 260;
+      const g = ctx.createGain(); g.gain.value = 0;
       osc.connect(g); g.connect(lp); osc.start();
-      return { osc, ratio };
+      return { osc, g };
     });
-    avas = { bus, out, lp, oscs };
+
+    // Warm 5th electric motor body (no sub-bass drone)
+    const bodyOsc = ctx.createOscillator();
+    bodyOsc.type = 'triangle';
+    bodyOsc.frequency.value = 155;
+    const bodyLP = ctx.createBiquadFilter(); bodyLP.type = 'lowpass'; bodyLP.frequency.value = 420; bodyLP.Q.value = 0.8;
+    const bodyGain = ctx.createGain(); bodyGain.gain.value = 0;
+    bodyOsc.connect(bodyLP); bodyLP.connect(bodyGain); bodyGain.connect(out);
+    bodyOsc.start();
+
+    // Fixed 1.9Hz subtle shimmer LFO whose DEPTH scales inversely with speed (0 at ≥62 km/h!)
+    const shimmerNode = ctx.createGain(); shimmerNode.gain.value = 1.0;
+    out.disconnect();
+    out.connect(shimmerNode);
+    shimmerNode.connect(bus);
+    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 1.9;
+    const lfoDepth = ctx.createGain(); lfoDepth.gain.value = 0;
+    lfo.connect(lfoDepth); lfoDepth.connect(shimmerNode.gain);
+    lfo.start();
+
+    avas = { bus, out, lp, layers, bodyOsc, bodyLP, bodyGain, lfoDepth };
   }
 
   /* 02 Future Synth — benchmark loudness, clean single-center harmonic stack (no beat wobble) */
@@ -331,12 +352,24 @@
     fut.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
     tAir.bus.gain.setTargetAtTime(state.preset === 'turboAir' ? 1 : 0, now, 0.12);
 
-    // 01 AVAS Space — PURE SPEED ONLY (silky smooth EV spaceship glide, zero chop/beat)
-    const avasBase = lerp(190, 390, Math.pow(spdNorm, 0.85));
-    avas.oscs.forEach(({ osc, ratio }) => {
-      osc.frequency.setTargetAtTime(avasBase * ratio, now, SMOOTH);
+    // 01 Electric Glide (Taycan) — PURE SPEED Shepard Tone + Inverse Wobble Curve
+    // Low speed (≤22 km/h): gentle 1.9Hz shimmer alive; High speed (≥62 km/h): shimmer depth → 0!
+    const phaseBase = spdNorm * 2.1;
+    const center = 1.65;
+    avas.layers.forEach((layer, idx) => {
+      const oct = (idx + phaseBase) % 4;
+      const freq = 130 * Math.pow(2, oct);
+      const dist = oct - center;
+      const w = Math.exp(-(dist * dist) / 1.45);
+      layer.osc.frequency.setTargetAtTime(freq, now, SMOOTH);
+      layer.g.gain.setTargetAtTime(w * 0.24, now, SMOOTH);
     });
-    avas.lp.frequency.setTargetAtTime(lerp(700, 1450, spdNorm), now, SMOOTH);
+    avas.bodyOsc.frequency.setTargetAtTime(lerp(155, 310, Math.pow(spdNorm, 0.85)), now, SMOOTH);
+    avas.bodyLP.frequency.setTargetAtTime(lerp(360, 680, spdNorm), now, SMOOTH);
+    avas.bodyGain.gain.setTargetAtTime(lerp(0.11, 0.18, spdNorm), now, SMOOTH);
+    avas.lp.frequency.setTargetAtTime(lerp(820, 2050, spdNorm), now, SMOOTH);
+    const lowSpeedMotion = 1 - smooth(22, 62, spd);
+    avas.lfoDepth.gain.setTargetAtTime(0.075 * lowSpeedMotion, now, 0.18);
     avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
     // 02 Future Synth — PURE SPEED ONLY (benchmark loudness · smooth sci-fi glide)
