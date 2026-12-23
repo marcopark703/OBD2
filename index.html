@@ -620,32 +620,34 @@ body.is-connected .bottom-controls{
     font-size:10px;
   }
 }
-/* ── 가상 사운드 타이칸 오브제 버튼 (하단 링 컷 · 전/후/위 파동) ── */
+/* ── 가상 사운드 타이칸 오브제 버튼 (중앙 독립 배치 · 전/후/위 파동 · 항상 클릭 가능) ── */
 .vsound-btn{
-  position:relative;display:inline-flex;align-items:flex-end;justify-content:center;
-  width:58px;height:36px;padding:0;margin-left:10px;border:0;background:transparent;
-  cursor:pointer;color:rgba(205,216,228,.55);vertical-align:baseline;flex:none;
+  position:relative;z-index:20;pointer-events:auto;
+  display:flex;align-items:flex-end;justify-content:center;
+  width:72px;height:40px;padding:2px 6px 0;margin:10px auto 0;border:0;background:transparent;
+  cursor:pointer;color:rgba(205,216,228,.58);flex:none;
   transition:color .22s ease, transform .15s ease, filter .22s ease;
   -webkit-tap-highlight-color:transparent;
 }
 .vsound-btn:hover,.vsound-btn:focus-visible{color:#CFE6FF;outline:none}
 .vsound-btn:active{transform:scale(.94)}
-.vsound-btn svg{width:58px;height:36px;display:block;overflow:visible}
+.vsound-btn svg{width:60px;height:36px;display:block;overflow:visible;pointer-events:none}
 .vsound-btn .ring{fill:none;stroke:currentColor;stroke-width:1.15;stroke-linecap:round;opacity:.28;transition:opacity .25s ease}
 .vsound-btn .ring-2{opacity:.14}
-.vsound-btn .base-line{stroke:currentColor;stroke-width:1.1;opacity:.32}
+.vsound-btn .base-line{stroke:currentColor;stroke-width:1.1;opacity:.34}
 .vsound-btn.is-on{
   color:#4DA3FF;
-  filter:drop-shadow(0 0 10px rgba(77,163,255,.55));
+  filter:drop-shadow(0 0 11px rgba(77,163,255,.58));
 }
-.vsound-btn.is-on .ring-1{opacity:.75;animation:vsPulse 2.2s ease-in-out infinite}
-.vsound-btn.is-on .ring-2{opacity:.42;animation:vsPulse 2.2s ease-in-out .45s infinite}
-.vsound-btn.is-on .base-line{opacity:.75}
-.speed-l-row .vsound-btn{width:46px;height:28px;margin-left:8px}
-.speed-l-row .vsound-btn svg{width:46px;height:28px}
+.vsound-btn.is-on .ring-1{opacity:.78;animation:vsPulse 2.2s ease-in-out infinite}
+.vsound-btn.is-on .ring-2{opacity:.44;animation:vsPulse 2.2s ease-in-out .45s infinite}
+.vsound-btn.is-on .base-line{opacity:.8}
+@media (orientation:landscape){
+  .vsound-btn{margin-top:12px}
+}
 @keyframes vsPulse{
   0%,100%{opacity:.28}
-  50%{opacity:.9}
+  50%{opacity:.92}
 }
 
 /* ── 전체화면 가상 사운드 스튜디오 오버레이 (블루투스 유지) ── */
@@ -829,17 +831,6 @@ body.is-connected .bottom-controls{
           <div class="speed-l-row">
             <span class="speed-l-num" id="speedValL">0</span>
             <span class="speed-l-unit">km/h</span>
-            <button class="vsound-btn" id="vsoundOpenL" type="button" aria-label="가상 주행 사운드 설정 열기">
-              <svg viewBox="0 0 60 36" aria-hidden="true">
-                <defs><clipPath id="vsClipL"><rect x="0" y="0" width="60" height="31"/></clipPath></defs>
-                <g clip-path="url(#vsClipL)">
-                  <ellipse class="ring ring-2" cx="30" cy="30" rx="28" ry="24"/>
-                  <ellipse class="ring ring-1" cx="30" cy="30" rx="22" ry="18"/>
-                </g>
-                <line class="base-line" x1="2" y1="31" x2="58" y2="31"/>
-                <path fill="currentColor" d="M12 28.5c0-1.6.9-2.8 2.6-3.3l4.6-1.3c2.4-2.8 5.2-4.7 9.4-5.1 4.8-.4 9.5.8 12.6 3.7l4.2 1.1c1.8.5 2.7 1.7 2.7 3.2v1.7c0 .6-.4 1-1 1h-3.2a2.6 2.6 0 0 1-5.2 0H21.2a2.6 2.6 0 0 1-5.2 0H13c-.6 0-1-.4-1-1v0zm7.8-4.2h18.4c-2.5-2.1-6.1-3-10.2-2.7-3.4.3-6 1.2-8.2 2.7z"/>
-              </svg>
-            </button>
           </div>
           <span class="rpm-l-num" id="rpmValL">0</span>
         </div>
@@ -849,18 +840,20 @@ body.is-connected .bottom-controls{
       <div class="speed-cluster">
         <span class="speed-num" id="speedVal">0</span>
         <span class="speed-unit">km/h</span>
-        <button class="vsound-btn" id="vsoundOpen" type="button" aria-label="가상 주행 사운드 설정 열기">
-          <svg viewBox="0 0 60 36" aria-hidden="true">
-            <defs><clipPath id="vsClip"><rect x="0" y="0" width="60" height="31"/></clipPath></defs>
-            <g clip-path="url(#vsClip)">
-              <ellipse class="ring ring-2" cx="30" cy="30" rx="28" ry="24"/>
-              <ellipse class="ring ring-1" cx="30" cy="30" rx="22" ry="18"/>
-            </g>
-            <line class="base-line" x1="2" y1="31" x2="58" y2="31"/>
-            <path fill="currentColor" d="M12 28.5c0-1.6.9-2.8 2.6-3.3l4.6-1.3c2.4-2.8 5.2-4.7 9.4-5.1 4.8-.4 9.5.8 12.6 3.7l4.2 1.1c1.8.5 2.7 1.7 2.7 3.2v1.7c0 .6-.4 1-1 1h-3.2a2.6 2.6 0 0 1-5.2 0H21.2a2.6 2.6 0 0 1-5.2 0H13c-.6 0-1-.4-1-1v0zm7.8-4.2h18.4c-2.5-2.1-6.1-3-10.2-2.7-3.4.3-6 1.2-8.2 2.7z"/>
-          </svg>
-        </button>
       </div>
+
+      <!-- 가상 주행 사운드 타이칸 미니 오브제 버튼 (단일 DOM · 전/후/위 파동 · 중앙 정렬) -->
+      <button class="vsound-btn" id="vsoundOpen" type="button" aria-label="가상 주행 사운드 설정 열기">
+        <svg viewBox="0 0 60 36" aria-hidden="true">
+          <defs><clipPath id="vsClip"><rect x="0" y="0" width="60" height="31"/></clipPath></defs>
+          <g clip-path="url(#vsClip)">
+            <ellipse class="ring ring-2" cx="30" cy="30" rx="28" ry="24"/>
+            <ellipse class="ring ring-1" cx="30" cy="30" rx="22" ry="18"/>
+          </g>
+          <line class="base-line" x1="2" y1="31" x2="58" y2="31"/>
+          <path fill="currentColor" d="M12 28.5c0-1.6.9-2.8 2.6-3.3l4.6-1.3c2.4-2.8 5.2-4.7 9.4-5.1 4.8-.4 9.5.8 12.6 3.7l4.2 1.1c1.8.5 2.7 1.7 2.7 3.2v1.7c0 .6-.4 1-1 1h-3.2a2.6 2.6 0 0 1-5.2 0H21.2a2.6 2.6 0 0 1-5.2 0H13c-.6 0-1-.4-1-1v0zm7.8-4.2h18.4c-2.5-2.1-6.1-3-10.2-2.7-3.4.3-6 1.2-8.2 2.7z"/>
+        </svg>
+      </button>
     </section>
 
     <!-- [BOOST 카드] 세로: 가로 막대바 / 가로: 우측 날개 카드 -->
