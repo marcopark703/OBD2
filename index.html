@@ -1015,14 +1015,15 @@ function resizeVisualizer(){
   vizCtx.setTransform(dpr,0,0,dpr,0,0);
   const w=rect.width,h=rect.height;
   const n=Math.max(110,Math.min(520,Math.round(w*h/1150)));
-  ambientParticles=Array.from({length:n},()=>({u:Math.random(),v:Math.random(),z:.25+Math.random()*.95,seed:Math.random()*Math.PI*2,size:.35+Math.random()*1.35}));
+  ambientParticles=Array.from({length:n},()=>({x:Math.random()*w,y:Math.random()*h,z:.25+Math.random()*.95,seed:Math.random()*Math.PI*2,size:.35+Math.random()*1.35}));
 }
+if(window.ResizeObserver) new ResizeObserver(()=>resizeVisualizer()).observe(vizBox);
 window.addEventListener('resize',resizeVisualizer);
 document.addEventListener('fullscreenchange',()=>{
   document.body.classList.toggle('ambient-fullscreen',document.fullscreenElement===vizBox);
-  setTimeout(resizeVisualizer,100);
+  resizeVisualizer();
 });
-window.addEventListener('orientationchange',()=>setTimeout(resizeVisualizer,180));
+window.addEventListener('orientationchange',()=>setTimeout(resizeVisualizer,120));
 resizeVisualizer();
 
 function updateAmbientClock(){
@@ -1086,20 +1087,21 @@ function drawVisualizer(t){
   glow.addColorStop(1,'rgba(0,0,0,0)');
   vizCtx.fillStyle=glow;vizCtx.fillRect(0,0,w,h);
 
-  // 2) 배경 파티클 — 웨이브와 완전 분리! liveSpeed 비례 위→아래 직선 하강 (원근 z 반영)
-  const fallSpeed=0.015+Math.pow(speedFactor,1.05)*1.45;
+  // 2) 배경 파티클 — 실제 px/초 속도 고정! 미니 카드·전체화면·폴드·PC 어디서든 동일한 속도감
+  const pxPerSec=8+Math.pow(speedFactor,1.15)*220;
   const pBright=0.14+speedFactor*0.86;
   for(const p of ambientParticles){
-    p.v+=dt*fallSpeed*(.32+p.z*1.15);
-    if(p.v>1.06){p.v=-.06;p.u=Math.random();}
-    const x=p.u*w,y=p.v*h;
+    p.y+=dt*pxPerSec*(.32+p.z*1.12);
+    if(p.y>h+18){p.y=-18;p.x=Math.random()*w;}
+    if(p.x>w) p.x=Math.random()*w;
+    const x=p.x,y=p.y;
     const r=Math.max(.4,p.size*p.z*(.72+speedFactor*.38));
     const pr=Math.min(255,red+Math.round(p.z*26));
     const pg=Math.min(255,green+Math.round(p.z*26));
     const pb=Math.min(255,blue+Math.round(p.z*26));
     const a=Math.min(0.95,(.18+p.z*.62)*pBright);
     if(speedFactor>0.18&&p.z>0.62){
-      const streak=r*(1.8+speedFactor*5.8);
+      const streak=r*(1.8+speedFactor*5.2);
       vizCtx.beginPath();vizCtx.moveTo(x,y-streak);vizCtx.lineTo(x,y);
       vizCtx.strokeStyle='rgba('+pr+','+pg+','+pb+','+(a*.65).toFixed(3)+')';
       vizCtx.lineWidth=Math.max(.6,r*.85);vizCtx.stroke();
@@ -1109,8 +1111,11 @@ function drawVisualizer(t){
     vizCtx.fill();
   }
 
-  // 3) 전경 선형 웨이브 — RPM · 부하 전용 (정차 시 잔잔한 수평선, 힘쓸 때만 텐션 상승)
-  const amp=h*(.012+Math.min(1,waveDrive)*.145);
+  // 3) 전경 선형 웨이브 — RPM · 부하 전용 (전체화면 amp 상한 64px 캡 + 선 두께 보정)
+  const isLarge=h>260;
+  const maxAmp=Math.min(h*0.11,64);
+  const amp=Math.max(2,maxAmp*(.08+Math.min(1,waveDrive)*.92));
+  const widthScale=isLarge?1.35:1;
   for(let band=0;band<5;band++){
     vizCtx.beginPath();
     for(let x=0;x<=w+8;x+=Math.max(4,w/130)){
@@ -1119,7 +1124,7 @@ function drawVisualizer(t){
       if(x===0)vizCtx.moveTo(x,y);else vizCtx.lineTo(x,y);
     }
     vizCtx.strokeStyle='rgba('+red+','+green+','+blue+','+(.095+band*.024+waveDrive*.04)+')';
-    vizCtx.lineWidth=1+band*.65;vizCtx.stroke();
+    vizCtx.lineWidth=(1+band*.65)*widthScale;vizCtx.stroke();
   }
   ambientFrame=requestAnimationFrame(drawVisualizer);
 }

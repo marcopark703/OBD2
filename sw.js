@@ -1,4 +1,4 @@
-const CACHE_NAME = "obd-dashboard-v2.6.0";
+const CACHE_NAME = "obd-dashboard-v2.6.1";
 const FILES = [
   "./",
   "./index.html",
