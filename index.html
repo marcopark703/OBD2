@@ -974,6 +974,7 @@ let currentIntensity = 0.35;
 let liveRpm = 0, liveSpeed = 0, liveCoolant = null;
 let liveOilTemp = null, liveLoad = null, liveVoltage = null, liveBoost = null;
 let ambientParticles = [], ambientPhase = 0, ambientLast = 0, ambientFrame = 0;
+let vizCol = {r:145,g:151,b:158};
 const telemetryChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('essenza-obd-telemetry') : null;
 let telemetryStorageLastWrite=0, telemetryStorageTimer=null, telemetryStoragePacket=null;
 function persistTelemetry(packet){
@@ -1054,20 +1055,62 @@ function drawVisualizer(t){
     liveRpm>=3000||
     liveSpeed>=100||
     (liveBoost!=null&&Number.isFinite(Number(liveBoost))&&liveBoost>1.0);
-  const palette=!coolantReady
+  const targetPalette=!coolantReady
     ? {r:145,g:151,b:158}
     : highLoad
       ? {r:255,g:45,b:145}
       : {r:34,g:205,b:205};
-  const red=palette.r,green=palette.g,blue=palette.b;
+  // 0.3초 부드러운 색상 보간 (경계 깜빡임 방지)
+  const colorLerp=Math.min(1,dt/0.3);
+  vizCol.r+=(targetPalette.r-vizCol.r)*colorLerp;
+  vizCol.g+=(targetPalette.g-vizCol.g)*colorLerp;
+  vizCol.b+=(targetPalette.b-vizCol.b)*colorLerp;
+  const red=Math.round(vizCol.r),green=Math.round(vizCol.g),blue=Math.round(vizCol.b);
 
-  ambientPhase+=dt*(.34+rpmFactor*1.15+loadFactor*.55);
+  const speedFactor=Math.max(0,Math.min(1,liveSpeed/120));
+  const waveDrive=rpmFactor*.68+loadFactor*.48;
+
+  // 전경 웨이브는 RPM · 부하에만 반응 (정차 시 잔잔한 수평선)
+  ambientPhase+=dt*(.08+waveDrive*1.85);
   $('ambientSpeed').textContent=Math.round(liveSpeed).toString();
   $('ambientRpm').textContent=Math.round(liveRpm).toLocaleString('en-US');
 
-  // 상태색은 블렌딩하지 않고 즉시 바꾸며, 잔상만 짧게 남깁니다.
-  vizCtx.fillStyle='rgba(2,8,7,.48)';vizCtx.fillRect(0,0,w,h);
-  const cx=w*.5,cy=h*.52,amp=h*(.075+rpmFactor*.085+loadFactor*.045),flow=.12+rpmFactor*.55+loadFactor*.32;
+  vizCtx.fillStyle='rgba(2,8,7,.46)';vizCtx.fillRect(0,0,w,h);
+  const cx=w*.5,cy=h*.52;
+
+  // 1) 배경 글로우 — 색은 공통 유지, 밝기만 속도+부하에 맞춰 리니어 변화 (0.06 → 0.28)
+  const glowAlpha=0.06+Math.min(1,speedFactor*0.72+loadFactor*0.28)*0.22;
+  const glow=vizCtx.createRadialGradient(cx,cy,0,cx,cy,Math.max(w,h)*.64);
+  glow.addColorStop(0,'rgba('+red+','+green+','+blue+','+glowAlpha.toFixed(3)+')');
+  glow.addColorStop(.52,'rgba('+red+','+green+','+blue+','+(glowAlpha*.26).toFixed(3)+')');
+  glow.addColorStop(1,'rgba(0,0,0,0)');
+  vizCtx.fillStyle=glow;vizCtx.fillRect(0,0,w,h);
+
+  // 2) 배경 파티클 — 웨이브와 완전 분리! liveSpeed 비례 위→아래 직선 하강 (원근 z 반영)
+  const fallSpeed=0.015+Math.pow(speedFactor,1.05)*1.45;
+  const pBright=0.14+speedFactor*0.86;
+  for(const p of ambientParticles){
+    p.v+=dt*fallSpeed*(.32+p.z*1.15);
+    if(p.v>1.06){p.v=-.06;p.u=Math.random();}
+    const x=p.u*w,y=p.v*h;
+    const r=Math.max(.4,p.size*p.z*(.72+speedFactor*.38));
+    const pr=Math.min(255,red+Math.round(p.z*26));
+    const pg=Math.min(255,green+Math.round(p.z*26));
+    const pb=Math.min(255,blue+Math.round(p.z*26));
+    const a=Math.min(0.95,(.18+p.z*.62)*pBright);
+    if(speedFactor>0.18&&p.z>0.62){
+      const streak=r*(1.8+speedFactor*5.8);
+      vizCtx.beginPath();vizCtx.moveTo(x,y-streak);vizCtx.lineTo(x,y);
+      vizCtx.strokeStyle='rgba('+pr+','+pg+','+pb+','+(a*.65).toFixed(3)+')';
+      vizCtx.lineWidth=Math.max(.6,r*.85);vizCtx.stroke();
+    }
+    vizCtx.beginPath();vizCtx.arc(x,y,r,0,Math.PI*2);
+    vizCtx.fillStyle='rgba('+pr+','+pg+','+pb+','+a.toFixed(3)+')';
+    vizCtx.fill();
+  }
+
+  // 3) 전경 선형 웨이브 — RPM · 부하 전용 (정차 시 잔잔한 수평선, 힘쓸 때만 텐션 상승)
+  const amp=h*(.012+Math.min(1,waveDrive)*.145);
   for(let band=0;band<5;band++){
     vizCtx.beginPath();
     for(let x=0;x<=w+8;x+=Math.max(4,w/130)){
@@ -1075,29 +1118,9 @@ function drawVisualizer(t){
       const y=cy+(band-2)*amp*.22+Math.sin(nx*8.5+ambientPhase*(.7+band*.08)+band)*amp*env*.58+Math.sin(nx*19-ambientPhase*.34+band*1.7)*amp*.12;
       if(x===0)vizCtx.moveTo(x,y);else vizCtx.lineTo(x,y);
     }
-    vizCtx.strokeStyle='rgba('+red+','+green+','+blue+','+(.105+band*.022+rpmFactor*.025)+')';
+    vizCtx.strokeStyle='rgba('+red+','+green+','+blue+','+(.095+band*.024+waveDrive*.04)+')';
     vizCtx.lineWidth=1+band*.65;vizCtx.stroke();
   }
-  for(const p of ambientParticles){
-    p.u+=dt*flow*(.012+p.z*.035);
-    if(p.u>1.08){p.u=-.08;p.v=Math.random();}
-    const nx=p.u,x=nx*w,env=Math.sin(Math.PI*nx);
-    const center=cy+Math.sin(nx*8.5+ambientPhase)*amp*env*.58;
-    const y=center+(p.v-.5)*h*(.18+p.z*.42)+Math.sin(nx*19-ambientPhase*.34+p.seed)*amp*.12;
-    const twinkle=.55+.45*Math.sin(ambientPhase*1.6+p.seed),r=p.size*p.z*(.7+rpmFactor*.18);
-    const pr=Math.min(255,red+Math.round(twinkle*24));
-    const pg=Math.min(255,green+Math.round(twinkle*24));
-    const pb=Math.min(255,blue+Math.round(twinkle*24));
-    vizCtx.beginPath();vizCtx.arc(x,y,Math.max(.35,r),0,Math.PI*2);
-    vizCtx.fillStyle='rgba('+pr+','+pg+','+pb+','+(.25+p.z*.62)*twinkle+')';
-    vizCtx.fill();
-    if(p.z>.78&&twinkle>.92){vizCtx.beginPath();vizCtx.moveTo(x-r*4,y);vizCtx.lineTo(x+r*4,y);vizCtx.strokeStyle='rgba(225,255,255,.34)';vizCtx.lineWidth=.6;vizCtx.stroke();}
-  }
-  const glow=vizCtx.createRadialGradient(cx,cy,0,cx,cy,Math.max(w,h)*.62);
-  glow.addColorStop(0,'rgba('+red+','+green+','+blue+',.19)');
-  glow.addColorStop(.48,'rgba('+red+','+green+','+blue+',.045)');
-  glow.addColorStop(1,'rgba(0,0,0,0)');
-  vizCtx.fillStyle=glow;vizCtx.fillRect(0,0,w,h);
   ambientFrame=requestAnimationFrame(drawVisualizer);
 }
 function startVisualizer(){
@@ -1800,14 +1823,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
   <div class="vs-body">
     <section class="vs-panel">
-      <div class="vs-head"><h3>음색 프리셋</h3><span>3 STYLES · SIMPLE &amp; CLEAN</span></div>
+      <div class="vs-head"><h3>음색 프리셋</h3><span>4 STYLES · CLEAN &amp; BALANCED</span></div>
       <div class="vs-presets" id="vsPresets">
         <button class="vs-card selected" type="button" data-vs-preset="avas">
           <span class="vs-media">
             <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 16c3.5-8 7-8 10.5 0S18.5 8 21 8"/><path d="M3 20h18" opacity=".4"/></svg></span>
             <img src="./assets/preset-glide.jpg" alt="Electric Glide">
           </span>
-          <span class="vs-card-body"><b>Electric Glide</b><small>타이칸 결 · 저속 울렁 → 고속 매끈</small></span>
+          <span class="vs-card-body"><b>Electric Glide</b><small>타이칸 원본 · 저속 울렁 → 고속 매끈</small></span>
         </button>
         <button class="vs-card" type="button" data-vs-preset="future">
           <span class="vs-media">
@@ -1815,6 +1838,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
             <img src="./assets/preset-synth.jpg" alt="Future Synth">
           </span>
           <span class="vs-card-body"><b>Future Synth</b><small>5도 화음 SF 신스 · 저속 울렁 → 고속 매끈</small></span>
+        </button>
+        <button class="vs-card" type="button" data-vs-preset="iconic">
+          <span class="vs-media">
+            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 18V10"/><path d="M9.5 18V5"/><path d="M14.5 18V8"/><path d="M19 18V12"/></svg></span>
+            <img src="./assets/preset-iconic.jpg" alt="Iconic Score">
+          </span>
+          <span class="vs-card-body"><b>Iconic Score</b><small>한스 짐머 결 · 전용 140Hz 저음 컷</small></span>
         </button>
         <button class="vs-card" type="button" data-vs-preset="turboAir">
           <span class="vs-media">
@@ -1853,7 +1883,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.5.6"></script>
+<script src="./sound-engine.js?v=2.6.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;

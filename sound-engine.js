@@ -1,8 +1,10 @@
-/* OBD2 Virtual Drive Sound Engine — v2.5.6 (True Original Taycan Electric Glide Restored)
- * Pure Web Audio API · 72Hz sub-cut HPF (keeps warm Taycan body, blocks sub-60Hz door rattle)
- * 01 Electric Glide: exact original NOCAN 58Hz Shepard Tone + bodySub/5th + 420–2150Hz LP
- *   + 2-mode scaling (City 60 / Highway 100) + inverse wobble curve.
- * Suspends AudioContext when OFF or silent so Android Auto & YouTube Music keep clean AudioFocus.
+/* OBD2 Virtual Drive Sound Engine — v2.6.0 (4-Preset Order + Dedicated Iconic HPF)
+ * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
+ * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
+ * 02 Future Synth: warm 5th SF synth + inverse wobble (benchmark loudness)
+ * 03 Iconic Score: Hans Zimmer suspended pad + DEDICATED 140Hz HPF (zero door rattle!) + inverse detune
+ * 04 Turbo Air: silent cruise + random 3-voice RPM-drop air releases (JDM Stu-tu-tu-tu included)
+ * 2-mode full scaling (City 60 / Highway 100) + clean AudioContext.suspend() release.
  */
 (function (global) {
   'use strict';
@@ -15,7 +17,7 @@
   };
   const SMOOTH = 0.14;
 
-  const PRESETS = ['avas', 'future', 'turboAir'];
+  const PRESETS = ['avas', 'future', 'iconic', 'turboAir'];
 
   function loadPref(key, fallback) {
     try {
@@ -39,7 +41,7 @@
   };
 
   let ctx = null, hpf = null, master = null, limiter = null;
-  let avas = null, fut = null, tAir = null;
+  let avas = null, fut = null, iconic = null, tAir = null;
   let airBuf = null, burstBuf = null;
   let prevRpm = 800, prevRpmTime = 0, lastReleaseAt = 0, lastApplyT = 0;
   let demoTimer = null, demoStart = 0;
@@ -206,7 +208,43 @@
     fut = { bus, out, lp, oscs, lfoDepth };
   }
 
-  /* 03 Turbo Air — NO continuous engine drone! Pure spool breath + lift-off air release */
+  /* 03 Iconic Score — Hans Zimmer × BMW suspended pad
+   * Dedicated 140Hz HPF removes cabin door-panel rattle WITHOUT choking presets 01 & 02!
+   * Inverse detune curve: warm lush ensemble at low speed → clean glide at high speed.
+   */
+  function buildIconic() {
+    const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
+    const iconicHpf = ctx.createBiquadFilter();
+    iconicHpf.type = 'highpass';
+    iconicHpf.frequency.value = 140; // dedicated preset-03 cut (zero window shake!)
+    iconicHpf.Q.value = 0.707;
+    iconicHpf.connect(bus);
+
+    const out = ctx.createGain(); out.gain.value = 0; out.connect(iconicHpf);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; lp.Q.value = 0.8;
+    lp.connect(out);
+
+    const defs = [
+      ['sine', 1.0, 0.28, 0],
+      ['triangle', 1.0, 0.20, -6],
+      ['triangle', 1.0, 0.20, 6],
+      ['triangle', 1.5, 0.20, -5],
+      ['sine', 2.0, 0.18, 5],
+      ['triangle', 2.25, 0.13, 8],
+      ['sine', 3.0, 0.08, -4]
+    ];
+    const voices = defs.map(([type, ratio, baseGain, detuneCents]) => {
+      const o = ctx.createOscillator();
+      o.type = type; o.frequency.value = 65.4; o.detune.value = detuneCents;
+      const g = ctx.createGain(); g.gain.value = baseGain;
+      o.connect(g); g.connect(lp); o.start();
+      return { o, ratio, g, baseGain, detuneCents };
+    });
+
+    iconic = { bus, out, lp, voices };
+  }
+
+  /* 04 Turbo Air — NO continuous engine drone! Pure spool breath + lift-off air release */
   function buildTurboAir() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const breathSrc = ctx.createBufferSource();
@@ -325,6 +363,7 @@
     burstBuf = createBurstBuffer(0.7);
     buildAvas();
     buildFuture();
+    buildIconic();
     buildTurboAir();
     kickAudio();
   }
@@ -373,6 +412,7 @@
     // Preset routing
     avas.bus.gain.setTargetAtTime(state.preset === 'avas' ? 1 : 0, now, 0.12);
     fut.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
+    iconic.bus.gain.setTargetAtTime(state.preset === 'iconic' ? 1 : 0, now, 0.12);
     tAir.bus.gain.setTargetAtTime(state.preset === 'turboAir' ? 1 : 0, now, 0.12);
 
     // 01 Electric Glide — Exact original NOCAN Taycan (58Hz Shepard + bodySub + 5th body)
@@ -410,7 +450,18 @@
     fut.lfoDepth.gain.setTargetAtTime(0.068 * lowSpeedMotion, now, 0.18);
     fut.out.gain.setTargetAtTime(env * 0.30, now, SMOOTH);
 
-    // 03 Turbo Air — silent cruise (no noise drone!); pure RPM-drop random releases
+    // 03 Iconic Score (Hans Zimmer) — Dedicated 140Hz HPF + inverse ensemble detune + Future Synth loudness
+    const icf = 58 * Math.pow(2, spdNorm * 0.92);
+    for (const v of iconic.voices) {
+      v.o.frequency.setTargetAtTime(icf * v.ratio, now, SMOOTH);
+      v.o.detune.setTargetAtTime(v.detuneCents * lowSpeedMotion, now, 0.18);
+      const swell = v.ratio >= 2.0 ? (0.35 + 0.85 * loadLike) : (0.72 + 0.35 * loadLike);
+      v.g.gain.setTargetAtTime(v.baseGain * swell, now, SMOOTH);
+    }
+    iconic.lp.frequency.setTargetAtTime(280 + 1280 * Math.pow(loadLike, 1.05) + 320 * spdNorm, now, SMOOTH);
+    iconic.out.gain.setTargetAtTime(env * 0.28, now, SMOOTH);
+
+    // 04 Turbo Air — silent cruise (no noise drone!); pure RPM-drop random releases
     tAir.breathGain.gain.setTargetAtTime(0, now, 0.08);
   }
 
