@@ -1,4 +1,4 @@
-const CACHE_NAME = "obd-dashboard-v2.4.1";
+const CACHE_NAME = "obd-dashboard-v2.4.2";
 const FILES = [
   "./",
   "./index.html",
@@ -31,11 +31,25 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
+  const req = event.request;
+  const isNav = req.mode === "navigate" || req.destination === "document" || req.url.endsWith("/") || req.url.endsWith("/index.html");
+  if (isNav) {
+    event.respondWith(
+      fetch(req).then(response => {
+        if (response && response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(req, clone));
+        }
+        return response;
+      }).catch(() => caches.match(req))
+    );
+    return;
+  }
   event.respondWith(
-    caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
+    caches.match(req).then(cached => cached || fetch(req).then(response => {
       if (response && response.ok) {
         const clone = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+        caches.open(CACHE_NAME).then(cache => cache.put(req, clone));
       }
       return response;
     }))

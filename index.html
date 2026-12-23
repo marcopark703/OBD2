@@ -643,7 +643,15 @@ body.is-connected .bottom-controls{
 .vsound-btn.is-on .ring-2{opacity:.44;animation:vsPulse 2.2s ease-in-out .45s infinite}
 .vsound-btn.is-on .base-line{opacity:.8}
 @media (orientation:landscape){
-  .vsound-btn{margin-top:12px}
+  .vsound-btn{margin-top:10px}
+}
+@media (orientation:landscape) and (max-height:460px){
+  .rpm-svg{max-height:clamp(84px, 31vh, 114px)}
+  .landscape-center-box{bottom:0}
+  .speed-l-num{font-size:clamp(30px, 10vh, 42px)}
+  .rpm-l-num{font-size:clamp(15px, 4.8vh, 20px);margin-top:1px}
+  .vsound-btn{width:56px;height:30px;margin-top:2px;padding:0}
+  .vsound-btn svg{width:50px;height:28px}
 }
 @keyframes vsPulse{
   0%,100%{opacity:.28}
