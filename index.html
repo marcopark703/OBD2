@@ -1838,12 +1838,11 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         </div>
       </div>
       <div class="vs-row">
-        <div><b>자동 페이드아웃 기준</b><small>저속·가속 위주로 울리고, 이 속도부터 깔끔하게 무음으로 사라집니다.</small></div>
+        <div><b>주행 구간 모드 (풀 스케일링)</b><small>단순히 자르지 않고 음높이·필터·매끈 커브 전체를 해당 속도 구간에 맞춰 압축/확장합니다.</small></div>
       </div>
       <div class="vs-chips" id="vsFades">
-        <button class="vs-chip" type="button" data-vs-fade="80" aria-pressed="false">80 km/h 종료</button>
-        <button class="vs-chip" type="button" data-vs-fade="95" aria-pressed="true">95 km/h 종료</button>
-        <button class="vs-chip" type="button" data-vs-fade="110" aria-pressed="false">110 km/h 종료</button>
+        <button class="vs-chip" type="button" data-vs-fade="60" aria-pressed="false">시내 (~60 km/h)</button>
+        <button class="vs-chip" type="button" data-vs-fade="100" aria-pressed="true">외곽 (~100 km/h)</button>
       </div>
     </section>
 
@@ -1854,7 +1853,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.5.4"></script>
+<script src="./sound-engine.js?v=2.5.5"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
@@ -1900,8 +1899,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   document.querySelectorAll('[data-vs-preset]').forEach(b => b.addEventListener('click', () => S.setPreset(b.dataset.vsPreset)));
   document.querySelectorAll('[data-vs-fade]').forEach(b => b.addEventListener('click', () => S.setFadeSpeed(Number(b.dataset.vsFade))));
   demoBtn.addEventListener('click', () => {
+    const peak = S.getState().fadeSpeed + 2;
     demoBtn.disabled = true;
-    demoBtn.textContent = '시연 중 (0 → 98 → 0 km/h)…';
+    demoBtn.textContent = '시연 중 (0 → ' + peak + ' → 0 km/h)…';
     S.runDemo(() => {
       demoBtn.disabled = false;
       demoBtn.textContent = '시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)';

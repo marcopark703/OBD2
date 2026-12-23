@@ -1,7 +1,6 @@
-/* OBD2 Virtual Drive Sound Engine — v2.5.4 (Inverse Wobble Curve on Both Glide & Synth)
+/* OBD2 Virtual Drive Sound Engine — v2.5.5 (2-Mode Scaled Range: City 60 / Highway 100)
  * Pure Web Audio API · 115Hz HPF (zero cabin resonance)
- * 01 Electric Glide: Taycan-style 4-octave Shepard Tone (130–2080Hz) + inverse wobble curve
- * 02 Future Synth: Warm 5th SF synth + inverse chorus detune & fixed 2.0Hz shimmer → flat at ≥62 km/h
+ * Pitch, filter, and inverse wobble curve ALL scale cleanly inside the selected mode (60 or 100 km/h).
  * Suspends AudioContext when OFF or silent so Android Auto & YouTube Music keep clean AudioFocus.
  */
 (function (global) {
@@ -27,11 +26,13 @@
     try { localStorage.setItem('vsound2_' + key, String(val)); } catch (_) {}
   }
 
+  const normalizeFadeSpeed = (v) => (Number(v) < 80 ? 60 : 100);
+
   const state = {
     power: false,
     preset: PRESETS.includes(loadPref('preset', 'avas')) ? loadPref('preset', 'avas') : 'avas',
     volume: clamp(parseFloat(loadPref('volume', '0.7')) || 0.7, 0, 1),
-    fadeSpeed: clamp(parseFloat(loadPref('fadeSpeed', '95')) || 95, 70, 120),
+    fadeSpeed: normalizeFadeSpeed(loadPref('fadeSpeed', '100')),
     speed: 0,
     rpm: 800
   };
@@ -321,12 +322,13 @@
     kickAudio();
   }
 
-  /* Speed-only envelope: quiet at stop, lively 5–55 km/h, fades cleanly out by fadeSpeed (default 95 km/h) */
+  /* Scaled speed envelope: full curve compressed into 0–60 (City) or stretched across 0–100 (Highway) */
   function speedEnvelope(spd) {
     if (spd < 2) return 0;
-    const up = smooth(2, 16, spd);
-    const fadeStart = state.fadeSpeed - 25;
-    const down = 1 - smooth(fadeStart, state.fadeSpeed, spd);
+    const norm = clamp(spd / state.fadeSpeed, 0, 1);
+    const up = smooth(0.02, 0.18, norm);
+    const downStart = state.fadeSpeed === 60 ? 0.63 : 0.72;
+    const down = 1 - smooth(downStart, 1.0, norm);
     return up * down;
   }
 
@@ -337,7 +339,7 @@
     lastApplyT = now;
 
     const spd = state.speed;
-    const spdNorm = clamp(spd / 80, 0, 1);
+    const spdNorm = clamp(spd / state.fadeSpeed, 0, 1);
     const env = speedEnvelope(spd);
 
     const active = state.power || demoTimer !== null;
@@ -366,8 +368,8 @@
     fut.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
     tAir.bus.gain.setTargetAtTime(state.preset === 'turboAir' ? 1 : 0, now, 0.12);
 
-    // 01 Electric Glide (Taycan) — PURE SPEED Shepard Tone + Inverse Wobble Curve
-    // Low speed (≤22 km/h): gentle 1.9Hz shimmer alive; High speed (≥62 km/h): shimmer depth → 0!
+    // 01 Electric Glide (Taycan) — SCALED Shepard Tone + Inverse Wobble Curve
+    // Low norm (≤0.24): gentle 1.9Hz shimmer alive; High norm (≥0.68): shimmer depth → 0!
     const phaseBase = spdNorm * 2.1;
     const center = 1.65;
     avas.layers.forEach((layer, idx) => {
@@ -382,7 +384,7 @@
     avas.bodyLP.frequency.setTargetAtTime(lerp(360, 680, spdNorm), now, SMOOTH);
     avas.bodyGain.gain.setTargetAtTime(lerp(0.11, 0.18, spdNorm), now, SMOOTH);
     avas.lp.frequency.setTargetAtTime(lerp(820, 2050, spdNorm), now, SMOOTH);
-    const lowSpeedMotion = 1 - smooth(22, 62, spd);
+    const lowSpeedMotion = 1 - smooth(0.24, 0.68, spdNorm);
     avas.lfoDepth.gain.setTargetAtTime(0.075 * lowSpeedMotion, now, 0.18);
     avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
@@ -463,7 +465,7 @@
   }
 
   function setFadeSpeed(kmh) {
-    state.fadeSpeed = clamp(Number(kmh) || 95, 70, 120);
+    state.fadeSpeed = normalizeFadeSpeed(kmh);
     savePref('fadeSpeed', state.fadeSpeed);
     apply(true);
     emit();
@@ -511,11 +513,12 @@
         return;
       }
 
+      const peak = state.fadeSpeed + 2;
       let spd = 0;
-      if (t < 2.4) spd = lerp(0, 35, smooth(0, 2.4, t));
-      else if (t < 4.8) spd = lerp(35, 70, smooth(2.4, 4.8, t));
-      else if (t < 7.0) spd = lerp(70, 98, smooth(4.8, 7.0, t));
-      else if (t < 9.2) spd = lerp(98, 0, smooth(7.0, 9.2, t));
+      if (t < 2.4) spd = lerp(0, peak * 0.36, smooth(0, 2.4, t));
+      else if (t < 4.8) spd = lerp(peak * 0.36, peak * 0.72, smooth(2.4, 4.8, t));
+      else if (t < 7.0) spd = lerp(peak * 0.72, peak, smooth(4.8, 7.0, t));
+      else if (t < 9.2) spd = lerp(peak, 0, smooth(7.0, 9.2, t));
       else {
         stopDemo();
         state.speed = 0;
