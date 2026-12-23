@@ -711,7 +711,7 @@ body.is-connected .bottom-controls{
 .vs-head h3{margin:0;font-size:15px;font-weight:700;letter-spacing:-.02em}
 .vs-head span{font-size:10px;letter-spacing:.12em;color:#646F82;font-weight:600}
 .vs-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-@media (min-width:860px){.vs-presets{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width:860px){.vs-presets{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .vs-card{
   position:relative;display:flex;flex-direction:column;text-align:left;padding:0;overflow:hidden;
   border:1px solid rgba(255,255,255,.08);border-radius:14px;background:#13161E;color:#F0F4FA;
@@ -1003,7 +1003,7 @@ function publishTelemetry(){
   };
   persistTelemetry(packet);
   if(telemetryChannel) telemetryChannel.postMessage(packet);
-  if(window.VirtualDriveSound) window.VirtualDriveSound.setTelemetry(liveRpm, liveLoad, liveBoost);
+  if(window.VirtualDriveSound) window.VirtualDriveSound.setSpeed(liveSpeed);
 }
 
 function resizeVisualizer(){
@@ -1800,35 +1800,28 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
   <div class="vs-body">
     <section class="vs-panel">
-      <div class="vs-head"><h3>음색 프리셋</h3><span>4 STYLES</span></div>
+      <div class="vs-head"><h3>음색 프리셋</h3><span>3 STYLES · SPEED + ACCEL</span></div>
       <div class="vs-presets" id="vsPresets">
-        <button class="vs-card selected" type="button" data-vs-preset="glide">
+        <button class="vs-card selected" type="button" data-vs-preset="avas">
           <span class="vs-media">
             <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 16c3.5-8 7-8 10.5 0S18.5 8 21 8"/><path d="M3 20h18" opacity=".4"/></svg></span>
-            <img src="./assets/preset-glide.jpg" alt="Electric Glide">
+            <img src="./assets/preset-glide.jpg" alt="AVAS Space">
           </span>
-          <span class="vs-card-body"><b>Electric Glide</b><small>타이칸 결 · 맑은 상승감</small></span>
+          <span class="vs-card-body"><b>AVAS Space</b><small>주차장 전기차 결 · 맑은 우주선 험</small></span>
         </button>
         <button class="vs-card" type="button" data-vs-preset="future">
           <span class="vs-media">
             <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 12 12 21 3 12 12 3"/><circle cx="12" cy="12" r="2.6"/></svg></span>
             <img src="./assets/preset-synth.jpg" alt="Future Synth">
           </span>
-          <span class="vs-card-body"><b>Future Synth</b><small>5도 화음 SF 신스</small></span>
+          <span class="vs-card-body"><b>Future Synth</b><small>5도 화음 SF 신스 · 기준 음량</small></span>
         </button>
-        <button class="vs-card" type="button" data-vs-preset="turbo">
+        <button class="vs-card" type="button" data-vs-preset="turboAir">
           <span class="vs-media">
             <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4a5 5 0 0 1 4 3"/><path d="M20 12a5 5 0 0 1-3 4"/><path d="M12 20a5 5 0 0 1-4-3"/><path d="M4 12a5 5 0 0 1 3-4"/></svg></span>
-            <img src="./assets/preset-turbo.jpg" alt="Turbo &amp; BOV">
+            <img src="./assets/preset-turbo.jpg" alt="Turbo Air">
           </span>
-          <span class="vs-card-body"><b>Turbo &amp; BOV</b><small>달팽이 터빈 + BOV</small></span>
-        </button>
-        <button class="vs-card" type="button" data-vs-preset="iconic">
-          <span class="vs-media">
-            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 18V10"/><path d="M9.5 18V5"/><path d="M14.5 18V8"/><path d="M19 18V12"/></svg></span>
-            <img src="./assets/preset-iconic.jpg" alt="Iconic Score">
-          </span>
-          <span class="vs-card-body"><b>Iconic Score</b><small>한스 짐머 × BMW 결</small></span>
+          <span class="vs-card-body"><b>Turbo Air</b><small>가속 숨결 + 감속 공기 빠지는 소리만</small></span>
         </button>
       </div>
     </section>
@@ -1845,52 +1838,46 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         </div>
       </div>
       <div class="vs-row">
-        <div><b>아이들(정차) 무음</b><small>정차 시 출력을 0으로 내려 조용하게 유지합니다.</small></div>
-        <button class="vs-switch on" id="vsIdleSwitch" type="button" role="switch" aria-checked="true"><i></i></button>
+        <div><b>자동 페이드아웃 기준</b><small>저속·가속 위주로 울리고, 이 속도부터 깔끔하게 무음으로 사라집니다.</small></div>
+      </div>
+      <div class="vs-chips" id="vsFades">
+        <button class="vs-chip" type="button" data-vs-fade="80" aria-pressed="false">80 km/h 종료</button>
+        <button class="vs-chip" type="button" data-vs-fade="95" aria-pressed="true">95 km/h 종료</button>
+        <button class="vs-chip" type="button" data-vs-fade="110" aria-pressed="false">110 km/h 종료</button>
       </div>
     </section>
 
     <section class="vs-panel">
-      <div class="vs-head"><h3>차종 프로필</h3><span>REAL MAPPING</span></div>
-      <div class="vs-chips" id="vsProfiles">
-        <button class="vs-chip" type="button" data-vs-profile="diesel" aria-pressed="true">디젤 터보 (700~2,200)</button>
-        <button class="vs-chip" type="button" data-vs-profile="gasTurbo" aria-pressed="false">가솔린 터보 (700~4,500)</button>
-        <button class="vs-chip" type="button" data-vs-profile="gasNA" aria-pressed="false">자연흡기 NA (부스트 없음)</button>
-      </div>
-      <button class="vs-demo-btn" id="vsDemoBtn" type="button">미리 듣기 (실주행 가속 → 감속)</button>
+      <div class="vs-head"><h3>미리 듣기</h3><span>0 → 98 → 0 KM/H</span></div>
+      <button class="vs-demo-btn" id="vsDemoBtn" type="button">시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)</button>
     </section>
   </div>
 </div>
 
-<script src="./sound-engine.js"></script>
+<script src="./sound-engine.js?v=2.5.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
   if (!S) return;
   const ov = document.getElementById('vsoundOverlay');
   const openP = document.getElementById('vsoundOpen');
-  const openL = document.getElementById('vsoundOpenL');
   const closeBtn = document.getElementById('vsCloseBtn');
   const pwrBtn = document.getElementById('vsPowerBtn');
   const pwrState = document.getElementById('vsPowerState');
   const vol = document.getElementById('vsVol');
   const volVal = document.getElementById('vsVolVal');
-  const idleSw = document.getElementById('vsIdleSwitch');
   const demoBtn = document.getElementById('vsDemoBtn');
   const badge = document.getElementById('vsObdBadge');
   const badgeTxt = document.getElementById('vsObdText');
 
   function syncUI(st) {
     openP && openP.classList.toggle('is-on', st.power);
-    openL && openL.classList.toggle('is-on', st.power);
     pwrBtn.classList.toggle('on', st.power);
     pwrState.textContent = st.power ? 'ON' : 'OFF';
     vol.value = Math.round(st.volume * 100);
     volVal.textContent = vol.value + '%';
-    idleSw.classList.toggle('on', st.idleMute);
-    idleSw.setAttribute('aria-checked', String(st.idleMute));
     document.querySelectorAll('[data-vs-preset]').forEach(b => b.classList.toggle('selected', b.dataset.vsPreset === st.preset));
-    document.querySelectorAll('[data-vs-profile]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vsProfile === st.profile)));
+    document.querySelectorAll('[data-vs-fade]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vsFade) === st.fadeSpeed)));
   }
 
   function refreshObdBadge() {
@@ -1907,19 +1894,17 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const open = () => { refreshObdBadge(); ov.classList.add('open'); };
   const close = () => { ov.classList.remove('open'); };
   openP && openP.addEventListener('click', open);
-  openL && openL.addEventListener('click', open);
   closeBtn.addEventListener('click', close);
   pwrBtn.addEventListener('click', () => S.togglePower());
   vol.addEventListener('input', () => S.setVolume(vol.value / 100));
-  idleSw.addEventListener('click', () => S.setIdleMute(!S.getState().idleMute));
   document.querySelectorAll('[data-vs-preset]').forEach(b => b.addEventListener('click', () => S.setPreset(b.dataset.vsPreset)));
-  document.querySelectorAll('[data-vs-profile]').forEach(b => b.addEventListener('click', () => S.setProfile(b.dataset.vsProfile)));
+  document.querySelectorAll('[data-vs-fade]').forEach(b => b.addEventListener('click', () => S.setFadeSpeed(Number(b.dataset.vsFade))));
   demoBtn.addEventListener('click', () => {
     demoBtn.disabled = true;
-    demoBtn.textContent = '미리 듣는 중…';
+    demoBtn.textContent = '시연 중 (0 → 98 → 0 km/h)…';
     S.runDemo(() => {
       demoBtn.disabled = false;
-      demoBtn.textContent = '미리 듣기 (실주행 가속 → 감속)';
+      demoBtn.textContent = '시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)';
     });
   });
 })();
