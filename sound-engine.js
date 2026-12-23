@@ -1,6 +1,6 @@
-/* OBD2 Virtual Drive Sound Engine — v2.0 (Speed + Accel AVAS Edition)
- * Pure Web Audio API · 115Hz HPF (zero cabin resonance) · Android/BT wakeup kick
- * Driven purely by Speed (km/h) & Accel (Δv), fading cleanly out at 80–100 km/h.
+/* OBD2 Virtual Drive Sound Engine — v2.5.2 (Zero-Wobble Speed Edition)
+ * Pure Web Audio API · 115Hz HPF (zero cabin resonance) · Zero LFO/detune beat wobble
+ * Suspends AudioContext when OFF or silent so Android Auto & YouTube Music keep clean AudioFocus.
  */
 (function (global) {
   'use strict';
@@ -40,6 +40,8 @@
   let prevRpm = 800, prevRpmTime = 0, lastReleaseAt = 0, lastApplyT = 0;
   let demoTimer = null, demoStart = 0;
   let demoLastReleaseIdx = -1;
+  let suspendTimer = null;
+  let silentSince = 0;
   const listeners = new Set();
 
   function emit() {
@@ -75,7 +77,33 @@
     return buf;
   }
 
+  function cancelSuspend() {
+    if (suspendTimer !== null) {
+      clearTimeout(suspendTimer);
+      suspendTimer = null;
+    }
+  }
+
+  function suspendAudio() {
+    cancelSuspend();
+    if (!ctx || ctx.state !== 'running') return;
+    try { ctx.suspend(); } catch (_) {}
+  }
+
+  function scheduleSuspend(delayMs) {
+    if (!ctx || ctx.state !== 'running' || suspendTimer !== null) return;
+    suspendTimer = setTimeout(() => {
+      suspendTimer = null;
+      if (ctx && ctx.state === 'running' && !demoTimer) {
+        if (!state.power || (state.preset !== 'turboAir' && speedEnvelope(state.speed) <= 0.001)) {
+          try { ctx.suspend(); } catch (_) {}
+        }
+      }
+    }, delayMs);
+  }
+
   function kickAudio() {
+    cancelSuspend();
     if (!ctx) return;
     if (ctx.state !== 'running') {
       try { ctx.resume(); } catch (_) {}
@@ -89,17 +117,16 @@
     } catch (_) {}
   }
 
-  /* 01 AVAS Space — parking-lot EV spaceship hum (zero sub-bass below 115Hz) */
+  /* 01 AVAS Space — smooth parking-lot EV spaceship hum (zero LFO chop, zero detune wobble) */
   function buildAvas() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1150; lp.Q.value = 0.7;
     lp.connect(out);
     const defs = [
-      ['sine', 1.0, 0.42, -5],
-      ['sine', 1.0, 0.42, 5],
-      ['triangle', 1.5, 0.19, 0],
-      ['sine', 2.0, 0.11, 7]
+      ['sine', 1.0, 0.68, 0],
+      ['triangle', 1.5, 0.22, 0],
+      ['sine', 2.0, 0.10, 0]
     ];
     const oscs = defs.map(([type, ratio, amp, detune]) => {
       const osc = ctx.createOscillator();
@@ -110,23 +137,19 @@
       osc.connect(g); g.connect(lp); osc.start();
       return { osc, ratio };
     });
-    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 3.2;
-    const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.04;
-    lfo.connect(lfoGain); lfoGain.connect(out.gain); lfo.start();
-    avas = { bus, out, lp, oscs, lfo };
+    avas = { bus, out, lp, oscs };
   }
 
-  /* 02 Future Synth — benchmark loudness, remapped to Speed + Accel */
+  /* 02 Future Synth — benchmark loudness, clean single-center harmonic stack (no beat wobble) */
   function buildFuture() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 1.1;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.9;
     lp.connect(out);
     const defs = [
-      ['sawtooth', 1.0, 0.24, -6],
-      ['sawtooth', 1.0, 0.24, 6],
-      ['triangle', 1.5, 0.20, 0],
-      ['sine', 2.0, 0.09, 0]
+      ['sawtooth', 1.0, 0.36, 0],
+      ['triangle', 1.5, 0.22, 0],
+      ['sine', 2.0, 0.10, 0]
     ];
     const oscs = defs.map(([type, ratio, amp, detune]) => {
       const osc = ctx.createOscillator();
@@ -283,6 +306,23 @@
     const env = speedEnvelope(spd);
 
     const active = state.power || demoTimer !== null;
+    const speedActive = env > 0.001;
+    const shouldRun = active && (demoTimer !== null || state.preset === 'turboAir' || speedActive);
+
+    if (shouldRun) {
+      cancelSuspend();
+      silentSince = 0;
+      if (ctx.state === 'suspended') {
+        try { ctx.resume(); } catch (_) {}
+      }
+    } else if (!active) {
+      silentSince = 0;
+      scheduleSuspend(240);
+    } else {
+      if (!silentSince) silentSince = performance.now();
+      if (performance.now() - silentSince >= 1600) scheduleSuspend(200);
+    }
+
     const mTarget = active ? state.volume * 0.56 : 0; // calibrated to Future Synth level
     master.gain.setTargetAtTime(mTarget, now, active ? 0.08 : 0.12);
 
@@ -291,13 +331,12 @@
     fut.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
     tAir.bus.gain.setTargetAtTime(state.preset === 'turboAir' ? 1 : 0, now, 0.12);
 
-    // 01 AVAS Space — PURE SPEED ONLY (smooth parking-lot EV spaceship hum)
+    // 01 AVAS Space — PURE SPEED ONLY (silky smooth EV spaceship glide, zero chop/beat)
     const avasBase = lerp(190, 390, Math.pow(spdNorm, 0.85));
     avas.oscs.forEach(({ osc, ratio }) => {
       osc.frequency.setTargetAtTime(avasBase * ratio, now, SMOOTH);
     });
     avas.lp.frequency.setTargetAtTime(lerp(700, 1450, spdNorm), now, SMOOTH);
-    avas.lfo.frequency.setTargetAtTime(lerp(2.4, 4.8, spdNorm), now, 0.25);
     avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
     // 02 Future Synth — PURE SPEED ONLY (benchmark loudness · smooth sci-fi glide)
@@ -343,8 +382,13 @@
 
   function setPower(on) {
     state.power = !!on;
-    if (state.power) ensureAudio();
-    apply(true);
+    if (state.power) {
+      ensureAudio();
+      apply(true);
+    } else {
+      apply(true);
+      scheduleSuspend(240);
+    }
     emit();
   }
 
@@ -448,6 +492,11 @@
     if (typeof fn === 'function') listeners.add(fn);
     return () => listeners.delete(fn);
   }
+
+  global.addEventListener('pagehide', () => {
+    stopDemo();
+    suspendAudio();
+  });
 
   global.VirtualDriveSound = {
     getState, onChange,
