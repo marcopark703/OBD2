@@ -1,6 +1,7 @@
-/* OBD2 Virtual Drive Sound Engine — v2.5.5 (2-Mode Scaled Range: City 60 / Highway 100)
- * Pure Web Audio API · 115Hz HPF (zero cabin resonance)
- * Pitch, filter, and inverse wobble curve ALL scale cleanly inside the selected mode (60 or 100 km/h).
+/* OBD2 Virtual Drive Sound Engine — v2.5.6 (True Original Taycan Electric Glide Restored)
+ * Pure Web Audio API · 72Hz sub-cut HPF (keeps warm Taycan body, blocks sub-60Hz door rattle)
+ * 01 Electric Glide: exact original NOCAN 58Hz Shepard Tone + bodySub/5th + 420–2150Hz LP
+ *   + 2-mode scaling (City 60 / Highway 100) + inverse wobble curve.
  * Suspends AudioContext when OFF or silent so Android Auto & YouTube Music keep clean AudioFocus.
  */
 (function (global) {
@@ -120,36 +121,42 @@
     } catch (_) {}
   }
 
-  /* 01 Electric Glide — Taycan-style 4-octave Shepard Tone (130–2080Hz)
-   * Inverse wobble curve: gentle fixed 1.9Hz shimmer at low speed → fades to 0 as speed rises.
+  /* 01 Electric Glide — Exact original NOCAN Taycan (58Hz Shepard Tone + bodySub + 5th body)
+   * Wrapped with inverse wobble curve (fixed 1.9Hz gentle shimmer at low speed → flat at high speed)
    */
   function buildAvas() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
-    // Taycan philosophy: smooth ceiling below 2.2kHz (no dentist-drill whine)
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 950; lp.Q.value = 0.7;
+    // Original Taycan ceiling below 2.2kHz (no dentist-drill whine)
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.7;
     lp.connect(out);
 
-    // 4-octave Shepard Tone layers (base 130Hz to dodge cabin resonance below 115Hz)
+    // Original 4-octave Shepard Tone layers (58Hz ~ 928Hz cycling with Gaussian bell window)
     const layers = [0, 1, 2, 3].map(() => {
       const osc = ctx.createOscillator();
       osc.type = 'sine';
-      osc.frequency.value = 260;
+      osc.frequency.value = 110;
       const g = ctx.createGain(); g.gain.value = 0;
       osc.connect(g); g.connect(lp); osc.start();
       return { osc, g };
     });
 
-    // Warm 5th electric motor body (no sub-bass drone)
+    // Original warm 5th motor body (bodySub + triangle 1.5x)
     const bodyOsc = ctx.createOscillator();
     bodyOsc.type = 'triangle';
-    bodyOsc.frequency.value = 155;
-    const bodyLP = ctx.createBiquadFilter(); bodyLP.type = 'lowpass'; bodyLP.frequency.value = 420; bodyLP.Q.value = 0.8;
+    bodyOsc.frequency.value = 82;
+    const bodySub = ctx.createOscillator();
+    bodySub.type = 'sine';
+    bodySub.frequency.value = 55;
+    const bodyLP = ctx.createBiquadFilter(); bodyLP.type = 'lowpass'; bodyLP.frequency.value = 320; bodyLP.Q.value = 1.0;
     const bodyGain = ctx.createGain(); bodyGain.gain.value = 0;
-    bodyOsc.connect(bodyLP); bodyLP.connect(bodyGain); bodyGain.connect(out);
-    bodyOsc.start();
+    const subGain = ctx.createGain(); subGain.gain.value = 0.45;
+    bodyOsc.connect(bodyLP); bodyLP.connect(bodyGain);
+    bodySub.connect(subGain); subGain.connect(bodyGain);
+    bodyGain.connect(out);
+    bodyOsc.start(); bodySub.start();
 
-    // Fixed 1.9Hz subtle shimmer LFO whose DEPTH scales inversely with speed (0 at ≥62 km/h!)
+    // Inverse wobble shimmer (fixed 1.9Hz, depth scales to 0 at higher speed!)
     const shimmerNode = ctx.createGain(); shimmerNode.gain.value = 1.0;
     out.disconnect();
     out.connect(shimmerNode);
@@ -159,7 +166,7 @@
     lfo.connect(lfoDepth); lfoDepth.connect(shimmerNode.gain);
     lfo.start();
 
-    avas = { bus, out, lp, layers, bodyOsc, bodyLP, bodyGain, lfoDepth };
+    avas = { bus, out, lp, layers, bodyOsc, bodySub, bodyLP, bodyGain, lfoDepth };
   }
 
   /* 02 Future Synth — benchmark loudness + inverse wobble curve
@@ -297,7 +304,7 @@
 
     hpf = ctx.createBiquadFilter();
     hpf.type = 'highpass';
-    hpf.frequency.value = 115; // zero cabin window resonance!
+    hpf.frequency.value = 72; // keeps warm Taycan bodySub, blocks sub-60Hz door rattle
     hpf.Q.value = 0.707;
 
     limiter = ctx.createDynamicsCompressor();
@@ -368,24 +375,27 @@
     fut.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
     tAir.bus.gain.setTargetAtTime(state.preset === 'turboAir' ? 1 : 0, now, 0.12);
 
-    // 01 Electric Glide (Taycan) — SCALED Shepard Tone + Inverse Wobble Curve
-    // Low norm (≤0.24): gentle 1.9Hz shimmer alive; High norm (≥0.68): shimmer depth → 0!
-    const phaseBase = spdNorm * 2.1;
+    // 01 Electric Glide — Exact original NOCAN Taycan (58Hz Shepard + bodySub + 5th body)
+    // Scaled cleanly inside the selected mode (60 or 100 km/h) + inverse wobble curve
+    const phaseBase = spdNorm * 2.2;
     const center = 1.65;
-    avas.layers.forEach((layer, idx) => {
-      const oct = (idx + phaseBase) % 4;
-      const freq = 130 * Math.pow(2, oct);
-      const dist = oct - center;
-      const w = Math.exp(-(dist * dist) / 1.45);
-      layer.osc.frequency.setTargetAtTime(freq, now, SMOOTH);
-      layer.g.gain.setTargetAtTime(w * 0.24, now, SMOOTH);
-    });
-    avas.bodyOsc.frequency.setTargetAtTime(lerp(155, 310, Math.pow(spdNorm, 0.85)), now, SMOOTH);
-    avas.bodyLP.frequency.setTargetAtTime(lerp(360, 680, spdNorm), now, SMOOTH);
-    avas.bodyGain.gain.setTargetAtTime(lerp(0.11, 0.18, spdNorm), now, SMOOTH);
-    avas.lp.frequency.setTargetAtTime(lerp(820, 2050, spdNorm), now, SMOOTH);
+    const sigma = 1.12;
+    const loadLike = smooth(0.05, 0.85, env);
+    for (let k = 0; k < avas.layers.length; k++) {
+      const pos = (phaseBase + k) % 4;
+      const freq = 58 * Math.pow(2, pos);
+      const bell = Math.exp(-Math.pow((pos - center) / sigma, 2));
+      avas.layers[k].osc.frequency.setTargetAtTime(freq, now, SMOOTH);
+      avas.layers[k].g.gain.setTargetAtTime(bell * (0.16 + 0.14 * loadLike), now, SMOOTH);
+    }
+    const bf = 52 * Math.pow(2, spdNorm * 1.15);
+    avas.bodyOsc.frequency.setTargetAtTime(bf * 1.5, now, SMOOTH);
+    avas.bodySub.frequency.setTargetAtTime(bf, now, SMOOTH);
+    avas.bodyLP.frequency.setTargetAtTime(150 + 520 * loadLike + 160 * spdNorm, now, SMOOTH);
+    avas.bodyGain.gain.setTargetAtTime(0.10 + 0.34 * loadLike + 0.10 * spdNorm, now, SMOOTH);
+    avas.lp.frequency.setTargetAtTime(420 + 1350 * loadLike + 380 * spdNorm, now, SMOOTH);
     const lowSpeedMotion = 1 - smooth(0.24, 0.68, spdNorm);
-    avas.lfoDepth.gain.setTargetAtTime(0.075 * lowSpeedMotion, now, 0.18);
+    avas.lfoDepth.gain.setTargetAtTime(0.065 * lowSpeedMotion, now, 0.18);
     avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
     // 02 Future Synth — PURE SPEED + Inverse Wobble Curve (benchmark loudness)
