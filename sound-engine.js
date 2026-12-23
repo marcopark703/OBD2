@@ -31,15 +31,15 @@
     volume: clamp(parseFloat(loadPref('volume', '0.7')) || 0.7, 0, 1),
     fadeSpeed: clamp(parseFloat(loadPref('fadeSpeed', '95')) || 95, 70, 120),
     speed: 0,
-    accel: 0
+    rpm: 800
   };
 
   let ctx = null, hpf = null, master = null, limiter = null;
   let avas = null, fut = null, tAir = null;
   let airBuf = null, burstBuf = null;
-  let prevSpeed = 0, prevTime = 0, smoothAccel = 0;
-  let armRelease = false, lastReleaseAt = 0, lastApplyT = 0;
+  let prevRpm = 800, prevRpmTime = 0, lastReleaseAt = 0, lastApplyT = 0;
   let demoTimer = null, demoStart = 0;
+  let demoLastReleaseIdx = -1;
   const listeners = new Set();
 
   function emit() {
@@ -151,29 +151,83 @@
     tAir = { bus, breathBP, breathGain };
   }
 
-  function triggerAirRelease(strength) {
+  /* 3 Random Turbo Release Voices:
+   * 0 = JDM Stu-tu-tu-tu compressor surge flutter (퓨퓨퓨퓨)
+   * 1 = Clean HKS-style Psshhh blow-off valve air dump (피슈우우)
+   * 2 = Snappy street Tss-pff recirculating release (츳-프)
+   */
+  function triggerAirRelease(strength, forcedKind) {
     if (!ctx || !tAir) return;
     const now = ctx.currentTime;
-    if (now - lastReleaseAt < 0.75) return;
+    if (forcedKind === undefined && now - lastReleaseAt < 0.85) return;
     lastReleaseAt = now;
 
-    const src = ctx.createBufferSource();
-    src.buffer = burstBuf;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 2.6;
-    bp.frequency.setValueAtTime(lerp(1800, 3200, strength), now);
-    bp.frequency.exponentialRampToValueAtTime(620, now + 0.42);
+    const kind = forcedKind !== undefined ? forcedKind : Math.floor(Math.random() * 3);
+    const s = clamp(strength, 0.35, 1.0);
 
-    const g = ctx.createGain();
-    const peak = clamp(0.18 + strength * 0.24, 0.14, 0.42);
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(peak, now + 0.025);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
+    if (kind === 0) {
+      // ① JDM Stu-tu-tu-tu (5 rapid decaying pulses)
+      const pulses = 5;
+      const spacing = 0.088;
+      for (let i = 0; i < pulses; i++) {
+        const t0 = now + i * spacing;
+        const decay = Math.pow(0.72, i);
+        const src = ctx.createBufferSource();
+        src.buffer = burstBuf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 3.8;
+        const baseFreq = lerp(2450, 1450, i / (pulses - 1)) * lerp(0.9, 1.12, s);
+        bp.frequency.setValueAtTime(baseFreq * 1.18, t0);
+        bp.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, t0 + 0.075);
 
-    src.connect(bp); bp.connect(g); g.connect(tAir.bus);
-    src.start(now);
-    src.stop(now + 0.5);
+        const g = ctx.createGain();
+        const peak = 0.34 * s * decay;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(peak, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.082);
+
+        src.connect(bp); bp.connect(g); g.connect(tAir.bus);
+        src.start(t0);
+        src.stop(t0 + 0.095);
+      }
+    } else if (kind === 1) {
+      // ② Clean HKS-style Psshhh blow-off valve
+      const src = ctx.createBufferSource();
+      src.buffer = burstBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.4;
+      bp.frequency.setValueAtTime(lerp(2200, 3400, s), now);
+      bp.frequency.exponentialRampToValueAtTime(680, now + 0.44);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.32 * s, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+
+      src.connect(bp); bp.connect(g); g.connect(tAir.bus);
+      src.start(now);
+      src.stop(now + 0.52);
+    } else {
+      // ③ Tight street Tss-pff release
+      const src = ctx.createBufferSource();
+      src.buffer = burstBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 3.1;
+      bp.frequency.setValueAtTime(lerp(2600, 3800, s), now);
+      bp.frequency.exponentialRampToValueAtTime(980, now + 0.16);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.36 * s, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+
+      src.connect(bp); bp.connect(g); g.connect(tAir.bus);
+      src.start(now);
+      src.stop(now + 0.22);
+    }
   }
 
   function ensureAudio() {
@@ -225,8 +279,6 @@
     lastApplyT = now;
 
     const spd = state.speed;
-    const acc = state.accel; // km/h per second
-    const accNorm = smooth(0.5, 11.0, acc);
     const spdNorm = clamp(spd / 80, 0, 1);
     const env = speedEnvelope(spd);
 
@@ -239,55 +291,54 @@
     fut.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
     tAir.bus.gain.setTargetAtTime(state.preset === 'turboAir' ? 1 : 0, now, 0.12);
 
-    // 01 AVAS Space (warm EV parking-lot hum + subtle pitch glide)
-    const avasBase = lerp(185, 365, Math.pow(spdNorm, 0.8)) + accNorm * 58;
+    // 01 AVAS Space — PURE SPEED ONLY (smooth parking-lot EV spaceship hum)
+    const avasBase = lerp(190, 390, Math.pow(spdNorm, 0.85));
     avas.oscs.forEach(({ osc, ratio }) => {
       osc.frequency.setTargetAtTime(avasBase * ratio, now, SMOOTH);
     });
-    avas.lp.frequency.setTargetAtTime(lerp(680, 1480, clamp(spdNorm * 0.7 + accNorm * 0.5, 0, 1)), now, SMOOTH);
-    avas.lfo.frequency.setTargetAtTime(lerp(2.4, 5.2, spdNorm), now, 0.25);
-    avas.out.gain.setTargetAtTime(env * (0.28 + 0.14 * accNorm), now, SMOOTH);
+    avas.lp.frequency.setTargetAtTime(lerp(700, 1450, spdNorm), now, SMOOTH);
+    avas.lfo.frequency.setTargetAtTime(lerp(2.4, 4.8, spdNorm), now, 0.25);
+    avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
-    // 02 Future Synth (benchmark loudness · crisp sci-fi glide on speed + accel)
-    const futBase = lerp(155, 310, Math.pow(spdNorm, 0.85)) + accNorm * 52;
+    // 02 Future Synth — PURE SPEED ONLY (benchmark loudness · smooth sci-fi glide)
+    const futBase = lerp(160, 330, Math.pow(spdNorm, 0.88));
     fut.oscs.forEach(({ osc, ratio }) => {
       osc.frequency.setTargetAtTime(futBase * ratio, now, SMOOTH);
     });
-    fut.lp.frequency.setTargetAtTime(lerp(560, 1320, clamp(spdNorm * 0.65 + accNorm * 0.55, 0, 1)), now, SMOOTH);
-    fut.out.gain.setTargetAtTime(env * (0.24 + 0.16 * accNorm), now, SMOOTH);
+    fut.lp.frequency.setTargetAtTime(lerp(580, 1280, spdNorm), now, SMOOTH);
+    fut.out.gain.setTargetAtTime(env * 0.30, now, SMOOTH);
 
-    // 03 Turbo Air (sparse spool breath only while accelerating + crisp release psshh!)
-    const breathLevel = env * smooth(2.2, 12.0, acc) * 0.24;
-    tAir.breathBP.frequency.setTargetAtTime(lerp(1300, 2900, accNorm), now, 0.11);
-    tAir.breathGain.gain.setTargetAtTime(breathLevel, now, 0.1);
-
-    if (active && state.preset === 'turboAir') {
-      if (acc > 3.5 && spd > 10) armRelease = true;
-      if (armRelease && acc < -0.6) {
-        triggerAirRelease(clamp((-acc) / 8, 0.25, 1));
-        armRelease = false;
-      }
-    }
+    // 03 Turbo Air — silent cruise (no noise drone!); pure RPM-drop random releases
+    tAir.breathGain.gain.setTargetAtTime(0, now, 0.08);
   }
 
   function setSpeed(speedKmh) {
     if (demoTimer !== null) return;
-    const nowMs = performance.now();
-    const s = clamp(Number(speedKmh) || 0, 0, 240);
-    if (prevTime > 0) {
-      const dt = clamp((nowMs - prevTime) / 1000, 0.05, 1.0);
-      const rawAcc = clamp((s - prevSpeed) / dt, -25, 25);
-      smoothAccel = lerp(smoothAccel, rawAcc, 0.35);
-    }
-    prevSpeed = s;
-    prevTime = nowMs;
-    state.speed = s;
-    state.accel = smoothAccel;
+    state.speed = clamp(Number(speedKmh) || 0, 0, 240);
     apply(false);
   }
 
   function setTelemetry(rpm, load, boost, speed) {
-    if (typeof speed === 'number') setSpeed(speed);
+    if (demoTimer !== null) return;
+    const nowMs = performance.now();
+    if (typeof speed === 'number') state.speed = clamp(Number(speed) || 0, 0, 240);
+    if (typeof rpm === 'number' && rpm > 0) {
+      const r = clamp(Number(rpm) || 0, 0, 9000);
+      if (prevRpmTime > 0) {
+        const dt = clamp((nowMs - prevRpmTime) / 1000, 0.05, 1.0);
+        const drop = prevRpm - r;
+        const dropRate = drop / dt;
+        const active = state.power;
+        // Fire random JDM flutter / BOV / recirc release on crisp RPM drop
+        if (active && state.preset === 'turboAir' && prevRpm >= 1350 && drop >= 220 && dropRate >= 450) {
+          triggerAirRelease(clamp(drop / 900, 0.45, 1.0));
+        }
+      }
+      prevRpm = r;
+      prevRpmTime = nowMs;
+      state.rpm = r;
+    }
+    apply(false);
   }
 
   function setPower(on) {
@@ -330,33 +381,54 @@
     }
   }
 
-  /* Demo sweep: 0 → 35 (parking lot) → 65 (accel) → 98 (highway fade-out!) → 25 (decel air release!) → 0 */
+  /* Demo sweep:
+   * - AVAS / Future Synth: smooth 0 → 98 (fade-out!) → 0 km/h speed glide
+   * - Turbo Air: showcases all 3 random release voices (JDM Stu-tu-tu-tu, HKS Psshhh, Tss-pff)
+   */
   function runDemo(onDone) {
     ensureAudio();
     stopDemo();
     demoStart = performance.now();
-    armRelease = false;
-    let lastDemoSpd = 0;
+    demoLastReleaseIdx = -1;
 
     demoTimer = setInterval(() => {
       const t = (performance.now() - demoStart) / 1000;
+      if (state.preset === 'turboAir') {
+        state.speed = 40;
+        apply(true);
+        const triggers = [
+          [0.35, 0, 0.9],   // JDM Stu-tu-tu-tu
+          [1.85, 1, 0.85],  // HKS Psshhh
+          [3.20, 2, 0.9]    // Street Tss-pff
+        ];
+        triggers.forEach(([when, kind, strength], idx) => {
+          if (t >= when && demoLastReleaseIdx < idx) {
+            demoLastReleaseIdx = idx;
+            triggerAirRelease(strength, kind);
+          }
+        });
+        if (t >= 4.2) {
+          stopDemo();
+          state.speed = 0;
+          apply(true);
+          if (typeof onDone === 'function') onDone();
+        }
+        return;
+      }
+
       let spd = 0;
-      if (t < 2.2) spd = lerp(0, 32, smooth(0, 2.2, t));
-      else if (t < 4.5) spd = lerp(32, 68, smooth(2.2, 4.5, t));
-      else if (t < 6.8) spd = lerp(68, 98, smooth(4.5, 6.8, t));
-      else if (t < 8.4) spd = lerp(98, 22, smooth(6.8, 8.4, t));
-      else if (t < 9.8) spd = lerp(22, 0, smooth(8.4, 9.8, t));
+      if (t < 2.4) spd = lerp(0, 35, smooth(0, 2.4, t));
+      else if (t < 4.8) spd = lerp(35, 70, smooth(2.4, 4.8, t));
+      else if (t < 7.0) spd = lerp(70, 98, smooth(4.8, 7.0, t));
+      else if (t < 9.2) spd = lerp(98, 0, smooth(7.0, 9.2, t));
       else {
         stopDemo();
-        state.speed = 0; state.accel = 0;
+        state.speed = 0;
         apply(true);
         if (typeof onDone === 'function') onDone();
         return;
       }
-      const rawAcc = (spd - lastDemoSpd) / 0.04;
-      lastDemoSpd = spd;
       state.speed = spd;
-      state.accel = rawAcc;
       apply(true);
     }, 40);
   }
@@ -368,7 +440,7 @@
       volume: state.volume,
       fadeSpeed: state.fadeSpeed,
       speed: Math.round(state.speed),
-      accel: Number(state.accel.toFixed(1))
+      rpm: Math.round(state.rpm)
     };
   }
 

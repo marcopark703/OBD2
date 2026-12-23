@@ -1003,7 +1003,7 @@ function publishTelemetry(){
   };
   persistTelemetry(packet);
   if(telemetryChannel) telemetryChannel.postMessage(packet);
-  if(window.VirtualDriveSound) window.VirtualDriveSound.setSpeed(liveSpeed);
+  if(window.VirtualDriveSound) window.VirtualDriveSound.setTelemetry(liveRpm, liveLoad, liveBoost, liveSpeed);
 }
 
 function resizeVisualizer(){
@@ -1800,7 +1800,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
   <div class="vs-body">
     <section class="vs-panel">
-      <div class="vs-head"><h3>음색 프리셋</h3><span>3 STYLES · SPEED + ACCEL</span></div>
+      <div class="vs-head"><h3>음색 프리셋</h3><span>3 STYLES · SIMPLE &amp; CLEAN</span></div>
       <div class="vs-presets" id="vsPresets">
         <button class="vs-card selected" type="button" data-vs-preset="avas">
           <span class="vs-media">
@@ -1821,7 +1821,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
             <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4a5 5 0 0 1 4 3"/><path d="M20 12a5 5 0 0 1-3 4"/><path d="M12 20a5 5 0 0 1-4-3"/><path d="M4 12a5 5 0 0 1 3-4"/></svg></span>
             <img src="./assets/preset-turbo.jpg" alt="Turbo Air">
           </span>
-          <span class="vs-card-body"><b>Turbo Air</b><small>가속 숨결 + 감속 공기 빠지는 소리만</small></span>
+          <span class="vs-card-body"><b>Turbo Air</b><small>RPM 급하강 시 3종 랜덤 (퓨퓨퓨퓨 포함)</small></span>
         </button>
       </div>
     </section>
@@ -1854,7 +1854,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.5.0"></script>
+<script src="./sound-engine.js?v=2.5.1"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
