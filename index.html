@@ -620,6 +620,148 @@ body.is-connected .bottom-controls{
     font-size:10px;
   }
 }
+/* ── 가상 사운드 타이칸 오브제 버튼 (하단 링 컷 · 전/후/위 파동) ── */
+.vsound-btn{
+  position:relative;display:inline-flex;align-items:flex-end;justify-content:center;
+  width:58px;height:36px;padding:0;margin-left:10px;border:0;background:transparent;
+  cursor:pointer;color:rgba(205,216,228,.55);vertical-align:baseline;flex:none;
+  transition:color .22s ease, transform .15s ease, filter .22s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.vsound-btn:hover,.vsound-btn:focus-visible{color:#CFE6FF;outline:none}
+.vsound-btn:active{transform:scale(.94)}
+.vsound-btn svg{width:58px;height:36px;display:block;overflow:visible}
+.vsound-btn .ring{fill:none;stroke:currentColor;stroke-width:1.15;stroke-linecap:round;opacity:.28;transition:opacity .25s ease}
+.vsound-btn .ring-2{opacity:.14}
+.vsound-btn .base-line{stroke:currentColor;stroke-width:1.1;opacity:.32}
+.vsound-btn.is-on{
+  color:#4DA3FF;
+  filter:drop-shadow(0 0 10px rgba(77,163,255,.55));
+}
+.vsound-btn.is-on .ring-1{opacity:.75;animation:vsPulse 2.2s ease-in-out infinite}
+.vsound-btn.is-on .ring-2{opacity:.42;animation:vsPulse 2.2s ease-in-out .45s infinite}
+.vsound-btn.is-on .base-line{opacity:.75}
+.speed-l-row .vsound-btn{width:46px;height:28px;margin-left:8px}
+.speed-l-row .vsound-btn svg{width:46px;height:28px}
+@keyframes vsPulse{
+  0%,100%{opacity:.28}
+  50%{opacity:.9}
+}
+
+/* ── 전체화면 가상 사운드 스튜디오 오버레이 (블루투스 유지) ── */
+.vsound-overlay{
+  position:fixed;inset:0;z-index:120;display:none;flex-direction:column;
+  background:#06070A;color:#F0F4FA;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  font-family:-apple-system,BlinkMacSystemFont,'Noto Sans KR','Segoe UI',sans-serif;
+}
+.vsound-overlay.open{display:flex}
+.vs-topbar{
+  position:sticky;top:0;z-index:10;flex:none;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  min-height:56px;padding:0 18px;padding-top:env(safe-area-inset-top,0px);
+  background:rgba(6,7,10,.78);
+  -webkit-backdrop-filter:blur(22px) saturate(180%);
+  backdrop-filter:blur(22px) saturate(180%);
+  border-bottom:1px solid rgba(255,255,255,.09);
+  box-shadow:inset 0 -1px 0 rgba(0,0,0,.55);
+}
+.vs-back{
+  display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;
+  color:#F0F4FA;font-size:13.5px;font-weight:700;cursor:pointer;padding:6px 10px 6px 2px;
+}
+.vs-back span{
+  display:grid;place-items:center;width:26px;height:26px;border-radius:50%;
+  background:#4DA3FF;color:#04101E;font-size:15px;font-weight:800;line-height:1;
+}
+.vs-badge{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:10px;font-weight:700;letter-spacing:.1em;
+  padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.12);
+  color:#95A0B3;background:#13161E;
+}
+.vs-badge i{width:6px;height:6px;border-radius:50%;background:#5E687A;display:block}
+.vs-badge.linked{color:#B7F5DC;border-color:rgba(59,214,158,.4)}
+.vs-badge.linked i{background:#3BD69E;box-shadow:0 0 8px rgba(59,214,158,.75)}
+.vs-body{
+  width:min(100%,920px);margin:0 auto;padding:18px 18px calc(32px + env(safe-area-inset-bottom,0px));
+  display:flex;flex-direction:column;gap:14px;
+}
+.vs-panel{
+  background:#0F1117;border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:16px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
+}
+.vs-panel-glass{
+  background:rgba(15,17,23,.74);
+  -webkit-backdrop-filter:blur(24px) saturate(180%);
+  backdrop-filter:blur(24px) saturate(180%);
+  border:1px solid rgba(255,255,255,.11);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 16px 36px -22px rgba(0,0,0,.9);
+}
+.vs-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.vs-head h3{margin:0;font-size:15px;font-weight:700;letter-spacing:-.02em}
+.vs-head span{font-size:10px;letter-spacing:.12em;color:#646F82;font-weight:600}
+.vs-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:860px){.vs-presets{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.vs-card{
+  position:relative;display:flex;flex-direction:column;text-align:left;padding:0;overflow:hidden;
+  border:1px solid rgba(255,255,255,.08);border-radius:14px;background:#13161E;color:#F0F4FA;
+  cursor:pointer;transition:border-color .18s,background .18s,box-shadow .18s;
+}
+.vs-card.selected{
+  border-color:#4DA3FF;background:#171B26;
+  box-shadow:inset 0 1px 0 rgba(77,163,255,.35), 0 0 0 1px rgba(77,163,255,.55);
+}
+.vs-media{position:relative;width:100%;aspect-ratio:16/9;background:#080A10;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.08)}
+.vs-media img{width:100%;height:100%;object-fit:cover;display:block;opacity:.88}
+.vs-card.selected .vs-media img{opacity:1}
+.vs-icon{
+  position:absolute;top:8px;left:8px;z-index:2;width:26px;height:26px;border-radius:8px;
+  display:grid;place-items:center;background:rgba(9,11,16,.74);
+  -webkit-backdrop-filter:blur(10px) saturate(160%);backdrop-filter:blur(10px) saturate(160%);
+  border:1px solid rgba(255,255,255,.14);color:#F0F4FA;
+}
+.vs-card.selected .vs-icon{border-color:#4DA3FF;color:#8CC7FF}
+.vs-icon svg{width:14px;height:14px;display:block}
+.vs-card-body{padding:10px 11px 11px;display:flex;flex-direction:column;gap:2px}
+.vs-card-body b{font-size:13.5px;font-weight:700}
+.vs-card-body small{font-size:10.5px;color:#95A0B3;line-height:1.35}
+.vs-power-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.vs-power-btn{
+  display:inline-flex;align-items:center;gap:10px;padding:8px 16px 8px 9px;
+  border-radius:999px;border:1px solid rgba(255,255,255,.18);background:#13161E;color:#F0F4FA;
+  cursor:pointer;flex:none;
+}
+.vs-power-dot{
+  width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+  border:1px solid rgba(255,255,255,.18);background:#090B10;color:#95A0B3;
+}
+.vs-power-btn.on{border-color:rgba(77,163,255,.65);background:#121A2B}
+.vs-power-btn.on .vs-power-dot{background:#4DA3FF;border-color:#4DA3FF;color:#04101E;box-shadow:0 0 18px rgba(77,163,255,.4)}
+.vs-power-btn b{display:block;font-size:13px;line-height:1.1}
+.vs-power-btn small{display:block;font-size:9.5px;color:#95A0B3;letter-spacing:.12em;margin-top:2px}
+.vs-power-btn.on small{color:#8CC7FF}
+.vs-vol{flex:1 1 160px;min-width:0}
+.vs-vol-head{display:flex;justify-content:space-between;font-size:11px;color:#95A0B3;margin-bottom:4px}
+.vs-vol-head output{color:#F0F4FA;font-weight:700}
+.vs-vol input[type=range]{width:100%;accent-color:#4DA3FF;height:28px}
+.vs-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:13px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)}
+.vs-row b{font-size:13px;display:block}
+.vs-row small{font-size:10.5px;color:#95A0B3;display:block;margin-top:2px}
+.vs-switch{width:46px;height:26px;padding:3px;border:0;border-radius:20px;background:rgba(255,255,255,.14);cursor:pointer;flex:none}
+.vs-switch i{display:block;width:20px;height:20px;border-radius:50%;background:#BFC7D5;transition:transform .2s,background .2s}
+.vs-switch.on{background:#4DA3FF}
+.vs-switch.on i{transform:translateX(20px);background:#fff}
+.vs-chips{display:flex;flex-wrap:wrap;gap:7px}
+.vs-chip{
+  font-size:12px;font-weight:600;color:#95A0B3;background:#13161E;
+  border:1px solid rgba(255,255,255,.09);border-radius:999px;padding:9px 13px;cursor:pointer;
+}
+.vs-chip[aria-pressed="true"]{background:#121A2B;border-color:#4DA3FF;color:#EAF3FF}
+.vs-demo-btn{
+  width:100%;margin-top:12px;padding:12px;border-radius:12px;border:1px solid rgba(77,163,255,.45);
+  background:#121A2B;color:#EAF3FF;font-size:13px;font-weight:700;cursor:pointer;
+}
+.vs-demo-btn:disabled{opacity:.65}
 </style>
 </head>
 <body>
@@ -687,6 +829,17 @@ body.is-connected .bottom-controls{
           <div class="speed-l-row">
             <span class="speed-l-num" id="speedValL">0</span>
             <span class="speed-l-unit">km/h</span>
+            <button class="vsound-btn" id="vsoundOpenL" type="button" aria-label="가상 주행 사운드 설정 열기">
+              <svg viewBox="0 0 60 36" aria-hidden="true">
+                <defs><clipPath id="vsClipL"><rect x="0" y="0" width="60" height="31"/></clipPath></defs>
+                <g clip-path="url(#vsClipL)">
+                  <ellipse class="ring ring-2" cx="30" cy="30" rx="28" ry="24"/>
+                  <ellipse class="ring ring-1" cx="30" cy="30" rx="22" ry="18"/>
+                </g>
+                <line class="base-line" x1="2" y1="31" x2="58" y2="31"/>
+                <path fill="currentColor" d="M12 28.5c0-1.6.9-2.8 2.6-3.3l4.6-1.3c2.4-2.8 5.2-4.7 9.4-5.1 4.8-.4 9.5.8 12.6 3.7l4.2 1.1c1.8.5 2.7 1.7 2.7 3.2v1.7c0 .6-.4 1-1 1h-3.2a2.6 2.6 0 0 1-5.2 0H21.2a2.6 2.6 0 0 1-5.2 0H13c-.6 0-1-.4-1-1v0zm7.8-4.2h18.4c-2.5-2.1-6.1-3-10.2-2.7-3.4.3-6 1.2-8.2 2.7z"/>
+              </svg>
+            </button>
           </div>
           <span class="rpm-l-num" id="rpmValL">0</span>
         </div>
@@ -696,6 +849,17 @@ body.is-connected .bottom-controls{
       <div class="speed-cluster">
         <span class="speed-num" id="speedVal">0</span>
         <span class="speed-unit">km/h</span>
+        <button class="vsound-btn" id="vsoundOpen" type="button" aria-label="가상 주행 사운드 설정 열기">
+          <svg viewBox="0 0 60 36" aria-hidden="true">
+            <defs><clipPath id="vsClip"><rect x="0" y="0" width="60" height="31"/></clipPath></defs>
+            <g clip-path="url(#vsClip)">
+              <ellipse class="ring ring-2" cx="30" cy="30" rx="28" ry="24"/>
+              <ellipse class="ring ring-1" cx="30" cy="30" rx="22" ry="18"/>
+            </g>
+            <line class="base-line" x1="2" y1="31" x2="58" y2="31"/>
+            <path fill="currentColor" d="M12 28.5c0-1.6.9-2.8 2.6-3.3l4.6-1.3c2.4-2.8 5.2-4.7 9.4-5.1 4.8-.4 9.5.8 12.6 3.7l4.2 1.1c1.8.5 2.7 1.7 2.7 3.2v1.7c0 .6-.4 1-1 1h-3.2a2.6 2.6 0 0 1-5.2 0H21.2a2.6 2.6 0 0 1-5.2 0H13c-.6 0-1-.4-1-1v0zm7.8-4.2h18.4c-2.5-2.1-6.1-3-10.2-2.7-3.4.3-6 1.2-8.2 2.7z"/>
+          </svg>
+        </button>
       </div>
     </section>
 
@@ -838,6 +1002,7 @@ function publishTelemetry(){
   };
   persistTelemetry(packet);
   if(telemetryChannel) telemetryChannel.postMessage(packet);
+  if(window.VirtualDriveSound) window.VirtualDriveSound.setTelemetry(liveRpm, liveLoad, liveBoost);
 }
 
 function resizeVisualizer(){
@@ -1623,6 +1788,139 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     });
   });
 }
+})();
+</script>
+
+<!-- ── 전체화면 가상 주행 사운드 오버레이 (블루투스 OBD2 연결 유지) ── -->
+<div class="vsound-overlay" id="vsoundOverlay" role="dialog" aria-modal="true" aria-label="가상 주행 사운드">
+  <div class="vs-topbar">
+    <button class="vs-back" id="vsCloseBtn" type="button"><span>←</span>대시보드</button>
+    <span class="vs-badge" id="vsObdBadge"><i></i><span id="vsObdText">STANDBY</span></span>
+  </div>
+  <div class="vs-body">
+    <section class="vs-panel">
+      <div class="vs-head"><h3>음색 프리셋</h3><span>4 STYLES</span></div>
+      <div class="vs-presets" id="vsPresets">
+        <button class="vs-card selected" type="button" data-vs-preset="glide">
+          <span class="vs-media">
+            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 16c3.5-8 7-8 10.5 0S18.5 8 21 8"/><path d="M3 20h18" opacity=".4"/></svg></span>
+            <img src="./assets/preset-glide.jpg" alt="Electric Glide">
+          </span>
+          <span class="vs-card-body"><b>Electric Glide</b><small>타이칸 결 · 맑은 상승감</small></span>
+        </button>
+        <button class="vs-card" type="button" data-vs-preset="future">
+          <span class="vs-media">
+            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 12 12 21 3 12 12 3"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+            <img src="./assets/preset-synth.jpg" alt="Future Synth">
+          </span>
+          <span class="vs-card-body"><b>Future Synth</b><small>5도 화음 SF 신스</small></span>
+        </button>
+        <button class="vs-card" type="button" data-vs-preset="turbo">
+          <span class="vs-media">
+            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4a5 5 0 0 1 4 3"/><path d="M20 12a5 5 0 0 1-3 4"/><path d="M12 20a5 5 0 0 1-4-3"/><path d="M4 12a5 5 0 0 1 3-4"/></svg></span>
+            <img src="./assets/preset-turbo.jpg" alt="Turbo &amp; BOV">
+          </span>
+          <span class="vs-card-body"><b>Turbo &amp; BOV</b><small>달팽이 터빈 + BOV</small></span>
+        </button>
+        <button class="vs-card" type="button" data-vs-preset="iconic">
+          <span class="vs-media">
+            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 18V10"/><path d="M9.5 18V5"/><path d="M14.5 18V8"/><path d="M19 18V12"/></svg></span>
+            <img src="./assets/preset-iconic.jpg" alt="Iconic Score">
+          </span>
+          <span class="vs-card-body"><b>Iconic Score</b><small>한스 짐머 × BMW 결</small></span>
+        </button>
+      </div>
+    </section>
+
+    <section class="vs-panel vs-panel-glass">
+      <div class="vs-power-row">
+        <button class="vs-power-btn" id="vsPowerBtn" type="button">
+          <span class="vs-power-dot"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.6 6.8a8 8 0 1 0 10.8 0"/></svg></span>
+          <span><b>가상 사운드</b><small id="vsPowerState">OFF</small></span>
+        </button>
+        <div class="vs-vol">
+          <div class="vs-vol-head"><span>MASTER VOLUME</span><output id="vsVolVal">70%</output></div>
+          <input id="vsVol" type="range" min="0" max="100" step="1" value="70">
+        </div>
+      </div>
+      <div class="vs-row">
+        <div><b>아이들(정차) 무음</b><small>정차 시 출력을 0으로 내려 조용하게 유지합니다.</small></div>
+        <button class="vs-switch on" id="vsIdleSwitch" type="button" role="switch" aria-checked="true"><i></i></button>
+      </div>
+    </section>
+
+    <section class="vs-panel">
+      <div class="vs-head"><h3>차종 프로필</h3><span>REAL MAPPING</span></div>
+      <div class="vs-chips" id="vsProfiles">
+        <button class="vs-chip" type="button" data-vs-profile="diesel" aria-pressed="true">디젤 터보 (700~2,200)</button>
+        <button class="vs-chip" type="button" data-vs-profile="gasTurbo" aria-pressed="false">가솔린 터보 (700~4,500)</button>
+        <button class="vs-chip" type="button" data-vs-profile="gasNA" aria-pressed="false">자연흡기 NA (부스트 없음)</button>
+      </div>
+      <button class="vs-demo-btn" id="vsDemoBtn" type="button">미리 듣기 (실주행 가속 → 감속)</button>
+    </section>
+  </div>
+</div>
+
+<script src="./sound-engine.js"></script>
+<script>
+(() => {
+  const S = window.VirtualDriveSound;
+  if (!S) return;
+  const ov = document.getElementById('vsoundOverlay');
+  const openP = document.getElementById('vsoundOpen');
+  const openL = document.getElementById('vsoundOpenL');
+  const closeBtn = document.getElementById('vsCloseBtn');
+  const pwrBtn = document.getElementById('vsPowerBtn');
+  const pwrState = document.getElementById('vsPowerState');
+  const vol = document.getElementById('vsVol');
+  const volVal = document.getElementById('vsVolVal');
+  const idleSw = document.getElementById('vsIdleSwitch');
+  const demoBtn = document.getElementById('vsDemoBtn');
+  const badge = document.getElementById('vsObdBadge');
+  const badgeTxt = document.getElementById('vsObdText');
+
+  function syncUI(st) {
+    openP && openP.classList.toggle('is-on', st.power);
+    openL && openL.classList.toggle('is-on', st.power);
+    pwrBtn.classList.toggle('on', st.power);
+    pwrState.textContent = st.power ? 'ON' : 'OFF';
+    vol.value = Math.round(st.volume * 100);
+    volVal.textContent = vol.value + '%';
+    idleSw.classList.toggle('on', st.idleMute);
+    idleSw.setAttribute('aria-checked', String(st.idleMute));
+    document.querySelectorAll('[data-vs-preset]').forEach(b => b.classList.toggle('selected', b.dataset.vsPreset === st.preset));
+    document.querySelectorAll('[data-vs-profile]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vsProfile === st.profile)));
+  }
+
+  function refreshObdBadge() {
+    const pill = document.getElementById('statusPill');
+    const txt = document.getElementById('statusText');
+    const isConn = pill && pill.classList.contains('connected');
+    badge.classList.toggle('linked', !!isConn);
+    badgeTxt.textContent = isConn ? 'OBD2 LINKED' : (txt ? txt.textContent : 'STANDBY');
+  }
+
+  S.onChange(syncUI);
+  syncUI(S.getState());
+
+  const open = () => { refreshObdBadge(); ov.classList.add('open'); };
+  const close = () => { ov.classList.remove('open'); };
+  openP && openP.addEventListener('click', open);
+  openL && openL.addEventListener('click', open);
+  closeBtn.addEventListener('click', close);
+  pwrBtn.addEventListener('click', () => S.togglePower());
+  vol.addEventListener('input', () => S.setVolume(vol.value / 100));
+  idleSw.addEventListener('click', () => S.setIdleMute(!S.getState().idleMute));
+  document.querySelectorAll('[data-vs-preset]').forEach(b => b.addEventListener('click', () => S.setPreset(b.dataset.vsPreset)));
+  document.querySelectorAll('[data-vs-profile]').forEach(b => b.addEventListener('click', () => S.setProfile(b.dataset.vsProfile)));
+  demoBtn.addEventListener('click', () => {
+    demoBtn.disabled = true;
+    demoBtn.textContent = '미리 듣는 중…';
+    S.runDemo(() => {
+      demoBtn.disabled = false;
+      demoBtn.textContent = '미리 듣기 (실주행 가속 → 감속)';
+    });
+  });
 })();
 </script>
 </body>
