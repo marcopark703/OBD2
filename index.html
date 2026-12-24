@@ -573,32 +573,44 @@ body.is-connected .bottom-controls{
   }
   .dashboard-grid{
     grid-template-areas:
-      "coolant cluster boost"
-      "oil     cluster batt";
+      "coolant cluster batt"
+      "oil     cluster load"
+      "boost   boost   boost";
     grid-template-columns:1fr 1.6fr 1fr;
-    grid-template-rows:1fr 1fr;
-    gap:clamp(6px, 1.5vh, 10px) clamp(10px, 2vw, 16px);
+    grid-template-rows:1fr 1fr auto;
+    gap:clamp(6px, 1.4vh, 10px) clamp(10px, 2vw, 16px);
     align-items:stretch;
   }
   .main-cluster{ grid-area: cluster; height:100%; }
   .card-coolant{ grid-area: coolant; }
   .card-oil    { grid-area: oil; }
-  .card-boost  { grid-area: boost; }
   .card-batt   { grid-area: batt; }
-  .card-load   { display: none; } /* 가로 시안: 4개 보조카드만 양 날개에 2x2 배치 */
+  .card-load   { display: flex; grid-area: load; }
+  .card-boost  { grid-area: boost; min-height:clamp(46px, 7vh, 58px); }
 
-  /* 가로 모드 중앙 아크 내부로 속도/RPM 통합 */
+  /* 가로/PC 모드도 세로와 동일하게 RPM 위 · 속도 아래 통일 + 아크 확대 */
+  .rpm-arc-box{
+    max-width:min(440px, 100%);
+  }
   .rpm-svg{
-    max-height:clamp(100px, 38vh, 155px);
+    max-height:clamp(140px, 34vh, 240px);
   }
   .rpm-center-box{
-    display:none; /* 세로 전용 숨김 */
+    display:flex;
+    bottom:clamp(8px, 1.8vh, 20px);
+  }
+  .rpm-num{
+    font-size:clamp(34px, 6.2vh, 54px);
   }
   .speed-cluster{
-    display:none; /* 세로 전용 숨김 */
+    display:flex;
+    margin-top:clamp(2px, 0.8vh, 8px);
+  }
+  .speed-num{
+    font-size:clamp(44px, 8.6vh, 72px);
   }
   .landscape-center-box{
-    display:flex; /* 가로 전용 표시 */
+    display:none;
   }
 
   /* 가로 모드 하단 컨트롤 바 슬림화 (가로 1줄로 납작하게) */
@@ -620,42 +632,58 @@ body.is-connected .bottom-controls{
     font-size:10px;
   }
 }
-/* ── 가상 사운드 타이칸 오브제 버튼 (중앙 독립 배치 · 전/후/위 파동 · 항상 클릭 가능) ── */
+/* ── 가상 사운드 원형 웨이브폼 버튼 (계기판 우하단 코너 독립 배치) ── */
 .vsound-btn{
-  position:relative;z-index:20;pointer-events:auto;
-  display:flex;align-items:flex-end;justify-content:center;
-  width:72px;height:40px;padding:2px 6px 0;margin:10px auto 0;border:0;background:transparent;
-  cursor:pointer;color:rgba(205,216,228,.58);flex:none;
-  transition:color .22s ease, transform .15s ease, filter .22s ease;
+  position:absolute;right:clamp(8px, 1.5vw, 16px);bottom:clamp(6px, 1.2vh, 14px);
+  z-index:20;pointer-events:auto;
+  display:flex;align-items:center;justify-content:center;
+  width:46px;height:46px;padding:0;margin:0;
+  border-radius:50%;
+  border:1px solid rgba(205,216,228,.22);
+  background:rgba(18,22,28,.72);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+  cursor:pointer;color:rgba(205,216,228,.78);
+  transition:color .22s ease, border-color .22s ease, background .22s ease, transform .15s ease, box-shadow .22s ease;
   -webkit-tap-highlight-color:transparent;
 }
-.vsound-btn:hover,.vsound-btn:focus-visible{color:#CFE6FF;outline:none}
-.vsound-btn:active{transform:scale(.94)}
-.vsound-btn svg{width:60px;height:36px;display:block;overflow:visible;pointer-events:none}
-.vsound-btn .ring{fill:none;stroke:currentColor;stroke-width:1.15;stroke-linecap:round;opacity:.28;transition:opacity .25s ease}
-.vsound-btn .ring-2{opacity:.14}
-.vsound-btn .base-line{stroke:currentColor;stroke-width:1.1;opacity:.34}
+.vsound-btn:hover,.vsound-btn:focus-visible{
+  color:#E6F2FF;
+  border-color:rgba(140,196,255,.55);
+  background:rgba(24,32,42,.88);
+  outline:none;
+}
+.vsound-btn:active{transform:scale(.92)}
+.vsound-btn svg{width:24px;height:24px;display:block;pointer-events:none}
+.vsound-btn .wv-bar{
+  fill:currentColor;
+  transform-box:fill-box;
+  transform-origin:center;
+  transition:opacity .22s ease;
+}
 .vsound-btn.is-on{
   color:#4DA3FF;
-  filter:drop-shadow(0 0 11px rgba(77,163,255,.58));
+  border-color:rgba(77,163,255,.68);
+  background:rgba(16,34,58,.82);
+  box-shadow:0 0 18px rgba(77,163,255,.32), inset 0 0 10px rgba(77,163,255,.14);
 }
-.vsound-btn.is-on .ring-1{opacity:.78;animation:vsPulse 2.2s ease-in-out infinite}
-.vsound-btn.is-on .ring-2{opacity:.44;animation:vsPulse 2.2s ease-in-out .45s infinite}
-.vsound-btn.is-on .base-line{opacity:.8}
-@media (orientation:landscape){
-  .vsound-btn{margin-top:10px}
-}
+.vsound-btn.is-on .wv-bar{animation:vsBarPulse 1.15s ease-in-out infinite}
+.vsound-btn.is-on .wv-b2{animation-delay:.18s}
+.vsound-btn.is-on .wv-b3{animation-delay:.36s}
+.vsound-btn.is-on .wv-b4{animation-delay:.22s}
+.vsound-btn.is-on .wv-b5{animation-delay:.08s}
 @media (orientation:landscape) and (max-height:460px){
-  .rpm-svg{max-height:clamp(84px, 31vh, 114px)}
-  .landscape-center-box{bottom:0}
-  .speed-l-num{font-size:clamp(30px, 10vh, 42px)}
-  .rpm-l-num{font-size:clamp(15px, 4.8vh, 20px);margin-top:1px}
-  .vsound-btn{width:56px;height:30px;margin-top:2px;padding:0}
-  .vsound-btn svg{width:50px;height:28px}
+  .rpm-arc-box{max-width:260px}
+  .rpm-svg{max-height:clamp(84px, 30vh, 114px)}
+  .rpm-center-box{bottom:2px}
+  .rpm-num{font-size:clamp(22px, 6.2vh, 30px)}
+  .speed-num{font-size:clamp(28px, 8.8vh, 40px)}
+  .vsound-btn{width:38px;height:38px;right:8px;bottom:4px}
+  .vsound-btn svg{width:20px;height:20px}
 }
-@keyframes vsPulse{
-  0%,100%{opacity:.28}
-  50%{opacity:.92}
+@keyframes vsBarPulse{
+  0%,100%{transform:scaleY(.52);opacity:.72}
+  50%{transform:scaleY(1.18);opacity:1}
 }
 
 /* ── 전체화면 가상 사운드 스튜디오 오버레이 (블루투스 유지) ── */
@@ -802,29 +830,29 @@ body.is-connected .bottom-controls{
         <svg class="rpm-svg" viewBox="0 18 200 96" aria-label="RPM Gauge">
           <!-- 숫자와 두꺼운 링을 제거한 미니멀 눈금. 끝부분은 레드존 -->
           <line class="rpm-tick" data-rpm-index="0" x1="41.00" y1="105.00" x2="28.00" y2="105.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line class="rpm-tick" data-rpm-index="1" x1="37.54" y1="96.78" x2="28.62" y2="95.60" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="2" x1="39.15" y1="88.69" x2="30.45" y2="86.37" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="3" x1="41.80" y1="80.89" x2="33.48" y2="77.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="1" x1="36.55" y1="96.65" x2="28.62" y2="95.60" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="2" x1="38.18" y1="88.44" x2="30.45" y2="86.37" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="3" x1="40.87" y1="80.51" x2="33.48" y2="77.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
           <line class="rpm-tick" data-rpm-index="4" x1="48.90" y1="75.50" x2="37.65" y2="69.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line class="rpm-tick" data-rpm-index="5" x1="50.02" y1="66.65" x2="42.88" y2="61.17" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="6" x1="55.45" y1="60.45" x2="49.09" y2="54.09" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="7" x1="61.65" y1="55.02" x2="56.17" y2="47.88" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="5" x1="49.23" y1="66.04" x2="42.88" y2="61.17" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="6" x1="54.75" y1="59.75" x2="49.09" y2="54.09" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="7" x1="61.04" y1="54.23" x2="56.17" y2="47.88" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
           <line class="rpm-tick" data-rpm-index="8" x1="70.50" y1="53.90" x2="64.00" y2="42.65" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line class="rpm-tick" data-rpm-index="9" x1="75.89" y1="46.80" x2="72.45" y2="38.48" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="10" x1="83.69" y1="44.15" x2="81.37" y2="35.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="11" x1="91.78" y1="42.54" x2="90.60" y2="33.62" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="9" x1="75.51" y1="45.87" x2="72.45" y2="38.48" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="10" x1="83.44" y1="43.18" x2="81.37" y2="35.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="11" x1="91.65" y1="41.55" x2="90.60" y2="33.62" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
           <line class="rpm-tick" data-rpm-index="12" x1="100.00" y1="46.00" x2="100.00" y2="33.00" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line class="rpm-tick" data-rpm-index="13" x1="108.22" y1="42.54" x2="109.40" y2="33.62" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="14" x1="116.31" y1="44.15" x2="118.63" y2="35.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="15" x1="124.11" y1="46.80" x2="127.55" y2="38.48" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="13" x1="108.35" y1="41.55" x2="109.40" y2="33.62" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="14" x1="116.56" y1="43.18" x2="118.63" y2="35.45" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="15" x1="124.49" y1="45.87" x2="127.55" y2="38.48" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
           <line class="rpm-tick" data-rpm-index="16" x1="129.50" y1="53.90" x2="136.00" y2="42.65" stroke="#52615b" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>
-          <line class="rpm-tick" data-rpm-index="17" x1="138.35" y1="55.02" x2="143.83" y2="47.88" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="18" x1="144.55" y1="60.45" x2="150.91" y2="54.09" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
-          <line class="rpm-tick" data-rpm-index="19" x1="149.98" y1="66.65" x2="157.12" y2="61.17" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="17" x1="138.96" y1="54.23" x2="143.83" y2="47.88" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="18" x1="145.25" y1="59.75" x2="150.91" y2="54.09" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
+          <line class="rpm-tick" data-rpm-index="19" x1="150.77" y1="66.04" x2="157.12" y2="61.17" stroke="#52615b" stroke-width="1.2" stroke-linecap="round" opacity=".62"/>
           <line class="rpm-tick" data-rpm-index="20" x1="151.10" y1="75.50" x2="162.35" y2="69.00" stroke="#ff3b47" stroke-width="1.8" stroke-linecap="round" opacity="1"/>
-          <line class="rpm-tick" data-rpm-index="21" x1="158.20" y1="80.89" x2="166.52" y2="77.45" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
-          <line class="rpm-tick" data-rpm-index="22" x1="160.85" y1="88.69" x2="169.55" y2="86.37" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
-          <line class="rpm-tick" data-rpm-index="23" x1="162.46" y1="96.78" x2="171.38" y2="95.60" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
+          <line class="rpm-tick" data-rpm-index="21" x1="159.13" y1="80.51" x2="166.52" y2="77.45" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
+          <line class="rpm-tick" data-rpm-index="22" x1="161.82" y1="88.44" x2="169.55" y2="86.37" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
+          <line class="rpm-tick" data-rpm-index="23" x1="163.45" y1="96.65" x2="171.38" y2="95.60" stroke="#ff3b47" stroke-width="1.2" stroke-linecap="round" opacity="1"/>
           <line class="rpm-tick" data-rpm-index="24" x1="159.00" y1="105.00" x2="172.00" y2="105.00" stroke="#ff3b47" stroke-width="1.8" stroke-linecap="round" opacity="1"/>
         </svg>
 
@@ -850,16 +878,14 @@ body.is-connected .bottom-controls{
         <span class="speed-unit">km/h</span>
       </div>
 
-      <!-- 가상 주행 사운드 타이칸 미니 오브제 버튼 (단일 DOM · 전/후/위 파동 · 중앙 정렬) -->
+      <!-- 가상 주행 사운드 원형 웨이브폼 버튼 (계기판 우하단 코너 독립 배치) -->
       <button class="vsound-btn" id="vsoundOpen" type="button" aria-label="가상 주행 사운드 설정 열기">
-        <svg viewBox="0 0 60 36" aria-hidden="true">
-          <defs><clipPath id="vsClip"><rect x="0" y="0" width="60" height="31"/></clipPath></defs>
-          <g clip-path="url(#vsClip)">
-            <ellipse class="ring ring-2" cx="30" cy="30" rx="28" ry="24"/>
-            <ellipse class="ring ring-1" cx="30" cy="30" rx="22" ry="18"/>
-          </g>
-          <line class="base-line" x1="2" y1="31" x2="58" y2="31"/>
-          <path fill="currentColor" d="M12 28.5c0-1.6.9-2.8 2.6-3.3l4.6-1.3c2.4-2.8 5.2-4.7 9.4-5.1 4.8-.4 9.5.8 12.6 3.7l4.2 1.1c1.8.5 2.7 1.7 2.7 3.2v1.7c0 .6-.4 1-1 1h-3.2a2.6 2.6 0 0 1-5.2 0H21.2a2.6 2.6 0 0 1-5.2 0H13c-.6 0-1-.4-1-1v0zm7.8-4.2h18.4c-2.5-2.1-6.1-3-10.2-2.7-3.4.3-6 1.2-8.2 2.7z"/>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect class="wv-bar wv-b1" x="2.5" y="9.5" width="2.2" height="5" rx="1.1"/>
+          <rect class="wv-bar wv-b2" x="6.7" y="6" width="2.2" height="12" rx="1.1"/>
+          <rect class="wv-bar wv-b3" x="10.9" y="3.5" width="2.2" height="17" rx="1.1"/>
+          <rect class="wv-bar wv-b4" x="15.1" y="6" width="2.2" height="12" rx="1.1"/>
+          <rect class="wv-bar wv-b5" x="19.3" y="9.5" width="2.2" height="5" rx="1.1"/>
         </svg>
       </button>
     </section>
