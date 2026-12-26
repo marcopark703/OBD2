@@ -1,8 +1,8 @@
-/* OBD2 Virtual Drive Sound Engine — v2.6.0 (4-Preset Order + Dedicated Iconic HPF)
+/* OBD2 Virtual Drive Sound Engine — v2.7.0 (4-Preset Order + Dedicated Iconic HPF)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Future Synth: warm 5th SF synth + inverse wobble (benchmark loudness)
- * 03 Iconic Score: Hans Zimmer suspended pad + DEDICATED 140Hz HPF (zero door rattle!) + inverse detune
+ * 03 Cinematic Electric: fixed F-add9 chord + speed-shaped spectrum + dedicated 140Hz HPF
  * 04 Turbo Air: silent cruise + random 3-voice RPM-drop air releases (JDM Stu-tu-tu-tu included)
  * 2-mode full scaling (City 60 / Highway 100) + clean AudioContext.suspend() release.
  */
@@ -214,43 +214,32 @@
    */
   function buildIconic() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
-
     const iconicHpf = ctx.createBiquadFilter();
     iconicHpf.type = 'highpass';
     iconicHpf.frequency.value = 140;
     iconicHpf.Q.value = 0.707;
     iconicHpf.connect(bus);
-
     const out = ctx.createGain(); out.gain.value = 0; out.connect(iconicHpf);
     const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 760;
-    lp.Q.value = 0.62;
+    lp.type = 'lowpass'; lp.frequency.value = 760; lp.Q.value = 0.62;
     lp.connect(out);
-
-    // F add9 voicing: stable musical identity, no speed-linked oscillator pitch.
-    // Upper chord tones gradually emerge as the car accelerates.
     const defs = [
-      { frequency: 174.61, type: 'sine',     gain: 0.27, speed: -0.10, load: -0.08 },
-      { frequency: 261.63, type: 'sine',     gain: 0.22, speed:  0.04, load:  0.02 },
-      { frequency: 349.23, type: 'triangle', gain: 0.105,speed:  0.18, load:  0.12 },
-      { frequency: 392.00, type: 'sine',     gain: 0.075,speed:  0.22, load:  0.16 },
-      { frequency: 440.00, type: 'sine',     gain: 0.070,speed:  0.28, load:  0.22 },
-      { frequency: 523.25, type: 'triangle', gain: 0.045,speed:  0.34, load:  0.28 }
+      { frequency: 174.61, type: 'sine', gain: 0.27, speed: -0.10, load: -0.08 },
+      { frequency: 261.63, type: 'sine', gain: 0.22, speed: 0.04, load: 0.02 },
+      { frequency: 349.23, type: 'triangle', gain: 0.105, speed: 0.18, load: 0.12 },
+      { frequency: 392.00, type: 'sine', gain: 0.075, speed: 0.22, load: 0.16 },
+      { frequency: 440.00, type: 'sine', gain: 0.070, speed: 0.28, load: 0.22 },
+      { frequency: 523.25, type: 'triangle', gain: 0.045, speed: 0.34, load: 0.28 }
     ];
-
     const voices = defs.map(def => {
       const osc = ctx.createOscillator();
       osc.type = def.type;
       osc.frequency.value = def.frequency;
-      const gain = ctx.createGain();
-      gain.gain.value = def.gain;
-      osc.connect(gain);
-      gain.connect(lp);
-      osc.start();
-      return { osc, gainNode: gain, baseGain: def.gain, speed: def.speed, load: def.load };
+      const gainNode = ctx.createGain();
+      gainNode.gain.value = def.gain;
+      osc.connect(gainNode); gainNode.connect(lp); osc.start();
+      return { osc, gainNode, baseGain: def.gain, speed: def.speed, load: def.load };
     });
-
     iconic = { bus, out, lp, voices };
   }
 
@@ -451,27 +440,23 @@
     // 02 Future Synth — PURE SPEED + Inverse Wobble Curve (benchmark loudness)
     const futBase = lerp(160, 330, Math.pow(spdNorm, 0.88));
     fut.oscs.forEach(({ osc, ratio, detuneSign }) => {
-      osc.frequency.setTargetAtT    // 03 Cinematic Electric — fixed F-add9 chord; speed changes timbre, not pitch.
+      osc.frequency.setTargetAtTime(futBase * ratio, now, SMOOTH);
+      if (detuneSign !== 0) {
+        osc.detune.setTargetAtTime(detuneSign * 4.5 * lowSpeedMotion, now, 0.18);
+      }
+    });
+    fut.lp.frequency.setTargetAtTime(lerp(580, 1280, spdNorm), now, SMOOTH);
+    fut.lfoDepth.gain.setTargetAtTime(0.068 * lowSpeedMotion, now, 0.18);
+    fut.out.gain.setTargetAtTime(env * 0.30, now, SMOOTH);
+
+    // 03 Cinematic Electric — fixed F-add9 chord; speed changes timbre, not pitch.
     const spectralMotion = smooth(0.04, 0.82, spdNorm);
-    const loadMotion = smooth(0.05, 0.88, state.load || 0);
     for (const v of iconic.voices) {
-      const base = v.gain;
       const shaped = v.baseGain * Math.max(0.48, 1 + v.speed * spectralMotion + v.load * loadLike);
       v.gainNode.gain.setTargetAtTime(shaped, now, 0.22);
     }
-    iconic.lp.frequency.setTargetAtTime(
-      620 + 760 * spectralMotion + 420 * loadLike,
-      now,
-      0.28
-    );
+    iconic.lp.frequency.setTargetAtTime(620 + 760 * spectralMotion + 420 * loadLike, now, 0.28);
     iconic.out.gain.setTargetAtTime(env * 0.27, now, SMOOTH);
-
-etuneCents * lowSpeedMotion, now, 0.18);
-      const swell = v.ratio >= 2.0 ? (0.35 + 0.85 * loadLike) : (0.72 + 0.35 * loadLike);
-      v.g.gain.setTargetAtTime(v.baseGain * swell, now, SMOOTH);
-    }
-    iconic.lp.frequency.setTargetAtTime(280 + 1280 * Math.pow(loadLike, 1.05) + 320 * spdNorm, now, SMOOTH);
-    iconic.out.gain.setTargetAtTime(env * 0.28, now, SMOOTH);
 
     // 04 Turbo Air — silent cruise (no noise drone!); pure RPM-drop random releases
     tAir.breathGain.gain.setTargetAtTime(0, now, 0.08);
