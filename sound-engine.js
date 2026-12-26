@@ -1,8 +1,8 @@
-/* OBD2 Virtual Drive Sound Engine — v2.8.0 (4-Preset Order + Dedicated Iconic HPF)
+/* OBD2 Virtual Drive Sound Engine — v2.9.0 (4-Preset Order + Dedicated Iconic HPF)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Future Synth: warm 5th SF synth + inverse wobble (benchmark loudness)
- * 03 Zimmer Pulse: rhythmic propulsion + stepped harmony + dedicated 140Hz HPF
+ * 03 BMW Sport Mode: recorded BMW sound + RPM-linked playback
  * 04 Turbo Air: silent cruise + random 3-voice RPM-drop air releases (JDM Stu-tu-tu-tu included)
  * 2-mode full scaling (City 60 / Highway 100) + clean AudioContext.suspend() release.
  */
@@ -595,6 +595,7 @@
         return;
       }
       state.speed = spd;
+      state.rpm = lerp(900, 6500, clamp(spd / peak, 0, 1));
       apply(true);
     }, 40);
   }
