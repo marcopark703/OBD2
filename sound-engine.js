@@ -1,8 +1,10 @@
-/* OBD2 Virtual Drive Sound Engine — v2.9.0 (4-Preset Order + Dedicated Iconic HPF)
+/* OBD2 Virtual Drive Sound Engine — v2.10.0 (4-Preset Order + BMW i7 Iconic Pure Synth)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Future Synth: warm 5th SF synth + inverse wobble (benchmark loudness)
- * 03 BMW Sport Mode: recorded BMW sound + RPM-linked playback
+ * 03 BMW i7 Iconic: 100% pure Web Audio speed-linked synth (Sub + Dm9/Fmaj7 pad + rising streaks)
+ *    4 user-tuned marks linearly interpolated over normalized speed (0.10 / 0.50 / 0.85 / 1.00)
+ *    → 1600Hz LP → soft tanh waveshaper → out (no recording file)
  * 04 Turbo Air: silent cruise + random 3-voice RPM-drop air releases (JDM Stu-tu-tu-tu included)
  * 2-mode full scaling (City 60 / Highway 100) + clean AudioContext.suspend() release.
  */
@@ -30,6 +32,49 @@
   }
 
   const normalizeFadeSpeed = (v) => (Number(v) < 80 ? 60 : 100);
+
+  /* 03 BMW i7 Iconic — 4 marks tuned by hand in the 'BMW i7 사운드 랩' mini-app
+   * (10 / 50 / 85 / 100 km/h). u = normalized speed (speed / fadeSpeed), so the same curve
+   * scales across both modes: City 60 (100% = 60 km/h) and Highway 100 (100% = 100 km/h).
+   * Relative ratios are frozen exactly as tuned: sub/pad/streak 20:20:10 → 20:20:15 → 20:20:15 → 6:6:0.
+   */
+  const ICONIC_MARKS = [
+    { u: 0.10, sub: 20, pad: 20, streak: 10, streakStart: 10, streakSpan: 1.00, lpf: 1600, smoothStart: 5,  glide: 14 },
+    { u: 0.50, sub: 20, pad: 20, streak: 15, streakStart: 10, streakSpan: 1.40, lpf: 1600, smoothStart: 22, glide: 26 },
+    { u: 0.85, sub: 20, pad: 20, streak: 15, streakStart: 10, streakSpan: 1.55, lpf: 1600, smoothStart: 22, glide: 35 },
+    { u: 1.00, sub: 6,  pad: 6,  streak: 0,  streakStart: 10, streakSpan: 1.70, lpf: 1600, smoothStart: 22, glide: 40 }
+  ];
+  // Fixed output gain after the waveshaper: keeps iconic about as loud as Electric Glide (0.34) / Future Synth (0.30)
+  // without touching the tuned 4-mark ratios (simulated max ~ -28 dBFS RMS, limiter knee untouched).
+  const ICONIC_OUT = 1.1;
+
+  function iconicParamsAt(u) {
+    const n = ICONIC_MARKS.length;
+    if (u <= ICONIC_MARKS[0].u) return ICONIC_MARKS[0];
+    if (u >= ICONIC_MARKS[n - 1].u) return ICONIC_MARKS[n - 1];
+    for (let i = 0; i < n - 1; i++) {
+      const a = ICONIC_MARKS[i], b = ICONIC_MARKS[i + 1];
+      if (u >= a.u && u <= b.u) {
+        const t = (u - a.u) / (b.u - a.u);
+        return {
+          sub: lerp(a.sub, b.sub, t),
+          pad: lerp(a.pad, b.pad, t),
+          streak: lerp(a.streak, b.streak, t),
+          streakStart: lerp(a.streakStart, b.streakStart, t),
+          streakSpan: lerp(a.streakSpan, b.streakSpan, t),
+          lpf: lerp(a.lpf, b.lpf, t),
+          smoothStart: lerp(a.smoothStart, b.smoothStart, t),
+          glide: lerp(a.glide, b.glide, t)
+        };
+      }
+    }
+    return ICONIC_MARKS[n - 1];
+  }
+
+  function iconicEnvelopeAt(u, smoothStart) {
+    const startN = clamp(smoothStart / 100, 0.05, 0.5);
+    return smooth(0, startN, u) * (0.22 + 0.78 * Math.pow(u, 0.92));
+  }
 
   const state = {
     power: false,
@@ -101,7 +146,7 @@
     suspendTimer = setTimeout(() => {
       suspendTimer = null;
       if (ctx && ctx.state === 'running' && !demoTimer) {
-        if (!state.power || (state.preset !== 'turboAir' && speedEnvelope(state.speed) <= 0.001)) {
+        if (!state.power || !presetAudibleAt(state.speed)) {
           try { ctx.suspend(); } catch (_) {}
         }
       }
@@ -208,50 +253,68 @@
     fut = { bus, out, lp, oscs, lfoDepth };
   }
 
-  /* 03 BMW Sport Mode — recorded BMW sound, RPM-linked playback. */
+  /* 03 BMW i7 Iconic — 100% pure Web Audio speed-linked synth (same engine as the 'BMW i7 사운드 랩' mini-app)
+   * Layers: Sub (51.1/75.4/110.4 Hz) · Core Pad Dm9/Fmaj7 (9 voices, detuned sine pairs + 2nd harmonic)
+   *         · Rising Streaks (5 voices)  →  lowpass 1600 Hz (Q 0.707) → soft tanh waveshaper → out
+   */
   function buildIconic() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
+
+    // Soft analog waveshaper: tanh(x * 1.22) / tanh(1.22)
+    const shaper = ctx.createWaveShaper();
+    const curveN = 1024, curve = new Float32Array(curveN), shK = 1.22, shNorm = Math.tanh(shK);
+    for (let i = 0; i < curveN; i++) {
+      const x = (i / (curveN - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * shK) / shNorm;
+    }
+    shaper.curve = curve;
+    shaper.connect(out);
+
     const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 5200; lp.Q.value = 0.707;
-    lp.connect(out);
+    lp.type = 'lowpass'; lp.frequency.value = 1600; lp.Q.value = 0.707;
+    lp.connect(shaper);
 
-    const iconicState = { bus, out, lp, source: null, ready: false };
-    iconic = iconicState;
+    const subBus = ctx.createGain(); subBus.gain.value = 0; subBus.connect(lp);
+    const padBus = ctx.createGain(); padBus.gain.value = 0; padBus.connect(lp);
+    const streakBus = ctx.createGain(); streakBus.gain.value = 0; streakBus.connect(lp);
 
-    fetch('./assets/bmw-sport-mode.m4a')
-      .then(response => {
-        if (!response.ok) throw new Error('BMW audio asset not found: ' + response.status);
-        return response.arrayBuffer();
-      })
-      .then(data => ctx.decodeAudioData(data))
-      .then(decoded => {
-        const fadeFrames = Math.min(Math.floor(decoded.sampleRate * 0.24), Math.floor(decoded.length / 5));
-        const loopBuffer = ctx.createBuffer(decoded.numberOfChannels, decoded.length - fadeFrames, decoded.sampleRate);
-        for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
-          const src = decoded.getChannelData(ch);
-          const dst = loopBuffer.getChannelData(ch);
-          for (let i = 0; i < fadeFrames; i++) {
-            const t = i / Math.max(1, fadeFrames - 1);
-            dst[i] = src[decoded.length - fadeFrames + i] * Math.cos(t * Math.PI / 2)
-              + src[i] * Math.sin(t * Math.PI / 2);
-          }
-          dst.set(src.subarray(fadeFrames, decoded.length - fadeFrames), fadeFrames);
-        }
-        if (!ctx || !iconicState.bus) return;
-        const source = ctx.createBufferSource();
-        source.buffer = loopBuffer;
-        source.loop = true;
-        source.playbackRate.value = 0.82;
-        source.connect(lp);
-        source.start();
-        iconicState.source = source;
-        iconicState.ready = true;
-        apply(true);
-      })
-      .catch(error => console.warn('[BMW Sport Mode] Audio load failed:', error));
+    // Layer 1 · Sub: 3 sines [f, amp, octave excursion] — negative oct = BMW-style counter-pitch:
+    // the low body sinks gently as speed rises (51.1 → ~45.7 Hz, 75.4 → ~64.7 Hz, 110.4 → ~96.1 Hz)
+    const subOscs = [[51.1, 0.31, -0.16], [75.4, 0.14, -0.22], [110.4, 0.09, -0.20]].map(([f, a, oct]) => {
+      const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.value = f;
+      const g = ctx.createGain(); g.gain.value = a;
+      osc.connect(g); g.connect(subBus); osc.start();
+      return { osc, f, oct };
+    });
 
-    return iconicState;
+    // Layer 2 · Core Pad Dm9 / Fmaj7: 9 voices [f, amp, detune Hz] (detuned sine pair + 2nd harmonic)
+    const padVoices = [
+      [145.3, 0.48, 0.6], [175.0, 1.00, 0.9], [220.7, 0.78, -1.0],
+      [263.8, 0.46, 0.8], [293.4, 0.50, -0.7], [328.4, 0.58, 1.1],
+      [347.2, 0.42, -0.9], [444.1, 0.56, 1.2], [584.1, 0.40, -1.3]
+    ].map(([f, a, det]) => {
+      const o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = f + det * 0.5;
+      const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = f - det * 0.5;
+      const o2h = ctx.createOscillator(); o2h.type = 'sine'; o2h.frequency.value = (f + det * 0.5) * 2;
+      const g = ctx.createGain(); g.gain.value = a * 0.18;
+      const gh = ctx.createGain(); gh.gain.value = 0;
+      o1.connect(g); o2.connect(g); o2h.connect(gh); gh.connect(g); g.connect(padBus);
+      o1.start(); o2.start(); o2h.start();
+      return { o1, o2, o2h, f, a, det, g, gh };
+    });
+
+    // Layer 3 · Rising Streaks: 5 sines [f0, amp]
+    const streakVoices = [
+      [175.0, 0.09], [220.7, 0.075], [347.2, 0.06], [523.0, 0.045], [698.0, 0.03]
+    ].map(([f0, a]) => {
+      const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.value = f0;
+      const g = ctx.createGain(); g.gain.value = 0;
+      osc.connect(g); g.connect(streakBus); osc.start();
+      return { osc, f0, a, g };
+    });
+
+    iconic = { bus, out, shaper, lp, subBus, padBus, streakBus, subOscs, padVoices, streakVoices };
   }
 
   /* 04 Turbo Air — NO continuous engine drone! Pure spool breath + lift-off air release */
@@ -388,6 +451,20 @@
     return up * down;
   }
 
+  /* Audible gate for the current preset (shouldRun / suspend).
+   * Electric Glide & Future Synth fade to silence at the top of the range (speedEnvelope),
+   * but iconic keeps a faint cruise body at its 항속 mark (6:6:0), so it uses its own envelope.
+   */
+  function presetAudibleAt(spd) {
+    if (state.preset === 'turboAir') return true;
+    if (state.preset === 'iconic') {
+      if (spd < 2) return false;
+      const u = clamp(spd / state.fadeSpeed, 0, 1);
+      return iconicEnvelopeAt(u, iconicParamsAt(u).smoothStart) > 0.001;
+    }
+    return speedEnvelope(spd) > 0.001;
+  }
+
   function apply(force) {
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -397,10 +474,12 @@
     const spd = state.speed;
     const spdNorm = clamp(spd / state.fadeSpeed, 0, 1);
     const env = speedEnvelope(spd);
+    const icP = iconicParamsAt(spdNorm);
+    const icEnv = spd < 2 ? 0 : iconicEnvelopeAt(spdNorm, icP.smoothStart);
 
     const active = state.power || demoTimer !== null;
-    const speedActive = env > 0.001;
-    const shouldRun = active && (demoTimer !== null || state.preset === 'turboAir' || speedActive);
+    const speedActive = presetAudibleAt(spd);
+    const shouldRun = active && (demoTimer !== null || speedActive);
 
     if (shouldRun) {
       cancelSuspend();
@@ -460,13 +539,36 @@
     fut.lfoDepth.gain.setTargetAtTime(0.068 * lowSpeedMotion, now, 0.18);
     fut.out.gain.setTargetAtTime(env * 0.30, now, SMOOTH);
 
-    // 03 BMW Sport Mode — RPM controls playback speed; road speed controls fade.
-    const rpmNorm = smooth(900, 6500, state.rpm);
-    if (iconic.source) {
-      iconic.source.playbackRate.setTargetAtTime(lerp(0.82, 1.30, rpmNorm), now, 0.12);
-    }
-    iconic.lp.frequency.setTargetAtTime(lerp(2600, 5600, rpmNorm), now, 0.18);
-    iconic.out.gain.setTargetAtTime(env * 0.62, now, SMOOTH);
+    // 03 BMW i7 Iconic — pure speed-linked synth (linear interpolation across the 4 tuned marks)
+    iconic.out.gain.setTargetAtTime(icEnv * ICONIC_OUT, now, SMOOTH);
+    iconic.lp.frequency.setTargetAtTime(icP.lpf, now, 0.08);
+
+    //   Layer 1 · Sub
+    iconic.subBus.gain.setTargetAtTime(smooth(0.06, 0.55, spdNorm) * 0.85 * (icP.sub / 100), now, SMOOTH);
+    iconic.subOscs.forEach(s => s.osc.frequency.setTargetAtTime(s.f * Math.pow(2, spdNorm * s.oct), now, SMOOTH));
+
+    //   Layer 2 · Core Pad Dm9 / Fmaj7
+    iconic.padBus.gain.setTargetAtTime((icP.pad / 100) * 0.95, now, SMOOTH);
+    const icGlide = Math.pow(2, spdNorm * (icP.glide / 100));
+    const icHarmOpen = smooth(0.18, 0.90, spdNorm) * 0.12;
+    iconic.padVoices.forEach(v => {
+      const open = v.f <= 265 ? 1 : (0.38 + 0.62 * smooth(0.18, 0.85, spdNorm));
+      v.o1.frequency.setTargetAtTime((v.f + v.det * 0.5) * icGlide, now, SMOOTH);
+      v.o2.frequency.setTargetAtTime((v.f - v.det * 0.5) * icGlide, now, SMOOTH);
+      v.o2h.frequency.setTargetAtTime((v.f + v.det * 0.5) * icGlide * 2, now, SMOOTH);
+      v.g.gain.setTargetAtTime(v.a * 0.18 * open, now, SMOOTH);
+      v.gh.gain.setTargetAtTime(icHarmOpen, now, SMOOTH);
+    });
+
+    //   Layer 3 · Rising Streaks
+    const icStStart = icP.streakStart / 100;
+    const icStSpan = icP.streakSpan / 100;
+    const icStEnv = smooth(icStStart, Math.min(1, icStStart + 0.70), spdNorm);
+    iconic.streakBus.gain.setTargetAtTime(icP.streak / 100, now, SMOOTH);
+    iconic.streakVoices.forEach(v => {
+      v.osc.frequency.setTargetAtTime(v.f0 * Math.pow(2, spdNorm * icStSpan), now, SMOOTH);
+      v.g.gain.setTargetAtTime(v.a * icStEnv, now, SMOOTH);
+    });
 
     // 04 Turbo Air — silent cruise (no noise drone!); pure RPM-drop random releases
     tAir.breathGain.gain.setTargetAtTime(0, now, 0.08);
@@ -595,7 +697,6 @@
         return;
       }
       state.speed = spd;
-      state.rpm = lerp(900, 6500, clamp(spd / peak, 0, 1));
       apply(true);
     }, 40);
   }
