@@ -7,7 +7,6 @@ const FILES = [
   "./assets/preset-synth.jpg",
   "./assets/preset-turbo.jpg",
   "./assets/preset-iconic.jpg",
-  "./assets/bmw-sport-mode.m4a",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
