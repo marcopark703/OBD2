@@ -1,4 +1,4 @@
-const CACHE_NAME = "obd-dashboard-v2.7.0";
+const CACHE_NAME = "obd-dashboard-v2.7.1";
 const FILES = [
   "./",
   "./index.html",
@@ -9,7 +9,10 @@ const FILES = [
   "./assets/preset-iconic.jpg",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
-  "./icons/icon-512.png"
+  "./icons/icon-512.png",
+  "./icons/favicon-32.png",
+  "./icons/favicon-64.png",
+  "./icons/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", event => {
