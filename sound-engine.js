@@ -208,55 +208,50 @@
     fut = { bus, out, lp, oscs, lfoDepth };
   }
 
-  /* 03 Zimmer Pulse — original BMW-inspired cinematic propulsion sound.
-   * A stable low motor body, deliberate rhythmic pulse and stepped harmony.
-   * No continuous pitch sweep and no fast amplitude flutter.
-   */
+  /* 03 BMW Sport Mode — recorded BMW sound, RPM-linked playback. */
   function buildIconic() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
-    const iconicHpf = ctx.createBiquadFilter();
-    iconicHpf.type = 'highpass';
-    iconicHpf.frequency.value = 140;
-    iconicHpf.Q.value = 0.707;
-    iconicHpf.connect(bus);
-    const out = ctx.createGain(); out.gain.value = 0; out.connect(iconicHpf);
+    const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
     const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.72;
+    lp.type = 'lowpass'; lp.frequency.value = 5200; lp.Q.value = 0.707;
     lp.connect(out);
 
-    const foundation = ctx.createOscillator();
-    foundation.type = 'sine'; foundation.frequency.value = 174.61;
-    const foundationGain = ctx.createGain(); foundationGain.gain.value = 0.20;
-    foundation.connect(foundationGain); foundationGain.connect(lp); foundation.start();
+    const iconicState = { bus, out, lp, source: null, ready: false };
+    iconic = iconicState;
 
-    const pulse = ctx.createOscillator();
-    pulse.type = 'triangle'; pulse.frequency.value = 261.63;
-    const pulseGain = ctx.createGain(); pulseGain.gain.value = 0.12;
-    pulse.connect(pulseGain); pulseGain.connect(lp); pulse.start();
+    fetch('./assets/bmw-sport-mode.m4a')
+      .then(response => {
+        if (!response.ok) throw new Error('BMW audio asset not found: ' + response.status);
+        return response.arrayBuffer();
+      })
+      .then(data => ctx.decodeAudioData(data))
+      .then(decoded => {
+        const fadeFrames = Math.min(Math.floor(decoded.sampleRate * 0.24), Math.floor(decoded.length / 5));
+        const loopBuffer = ctx.createBuffer(decoded.numberOfChannels, decoded.length - fadeFrames, decoded.sampleRate);
+        for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+          const src = decoded.getChannelData(ch);
+          const dst = loopBuffer.getChannelData(ch);
+          for (let i = 0; i < fadeFrames; i++) {
+            const t = i / Math.max(1, fadeFrames - 1);
+            dst[i] = src[decoded.length - fadeFrames + i] * Math.cos(t * Math.PI / 2)
+              + src[i] * Math.sin(t * Math.PI / 2);
+          }
+          dst.set(src.subarray(fadeFrames, decoded.length - fadeFrames), fadeFrames);
+        }
+        if (!ctx || !iconicState.bus) return;
+        const source = ctx.createBufferSource();
+        source.buffer = loopBuffer;
+        source.loop = true;
+        source.playbackRate.value = 0.82;
+        source.connect(lp);
+        source.start();
+        iconicState.source = source;
+        iconicState.ready = true;
+        apply(true);
+      })
+      .catch(error => console.warn('[BMW Sport Mode] Audio load failed:', error));
 
-    const upper = ctx.createOscillator();
-    upper.type = 'sawtooth'; upper.frequency.value = 349.23;
-    const upperFilter = ctx.createBiquadFilter();
-    upperFilter.type = 'lowpass'; upperFilter.frequency.value = 620; upperFilter.Q.value = 0.55;
-    const upperGain = ctx.createGain(); upperGain.gain.value = 0.012;
-    upper.connect(upperFilter); upperFilter.connect(upperGain); upperGain.connect(lp); upper.start();
-
-    // 1.35Hz slow pulse: perceptible propulsion, not fast tremolo.
-    const rhythm = ctx.createOscillator();
-    rhythm.type = 'sine'; rhythm.frequency.value = 1.35;
-    const rhythmDepth = ctx.createGain(); rhythmDepth.gain.value = 0.035;
-    rhythm.connect(rhythmDepth); rhythmDepth.connect(pulseGain.gain); rhythm.start();
-
-    const shimmer = ctx.createOscillator();
-    shimmer.type = 'sine'; shimmer.frequency.value = 523.25;
-    const shimmerGain = ctx.createGain(); shimmerGain.gain.value = 0;
-    shimmer.connect(shimmerGain); shimmerGain.connect(lp); shimmer.start();
-
-    iconic = {
-      bus, out, lp, foundation, foundationGain,
-      pulse, pulseGain, upper, upperFilter, upperGain,
-      rhythm, rhythmDepth, shimmer, shimmerGain
-    };
+    return iconicState;
   }
 
   /* 04 Turbo Air — NO continuous engine drone! Pure spool breath + lift-off air release */
@@ -465,29 +460,13 @@
     fut.lfoDepth.gain.setTargetAtTime(0.068 * lowSpeedMotion, now, 0.18);
     fut.out.gain.setTargetAtTime(env * 0.30, now, SMOOTH);
 
-    // 03 Zimmer Pulse — discrete note changes plus a slow rhythmic envelope.
-    // Speed selects musical steps; it does not compress a continuous waveform.
-    const band = spd < 18 ? 0 : spd < 36 ? 1 : spd < 56 ? 2 : 3;
-    const notes = [
-      [261.63, 349.23, 523.25],
-      [293.66, 392.00, 587.33],
-      [311.13, 415.30, 622.25],
-      [349.23, 466.16, 698.46]
-    ][band];
-
-    iconic.pulse.frequency.setTargetAtTime(notes[0], now, 0.16);
-    iconic.upper.frequency.setTargetAtTime(notes[1], now, 0.18);
-    iconic.shimmer.frequency.setTargetAtTime(notes[2], now, 0.20);
-
-    const motion = smooth(0.08, 0.88, spdNorm);
-    iconic.foundationGain.gain.setTargetAtTime(0.18 + 0.045 * motion, now, 0.24);
-    iconic.pulseGain.gain.setTargetAtTime(0.095 + 0.065 * motion, now, 0.20);
-    iconic.rhythmDepth.gain.setTargetAtTime(0.035 + 0.075 * motion, now, 0.24);
-    iconic.upperGain.gain.setTargetAtTime(0.008 + 0.028 * motion, now, 0.22);
-    iconic.shimmerGain.gain.setTargetAtTime(0.001 + 0.015 * motion, now, 0.24);
-    iconic.upperFilter.frequency.setTargetAtTime(480 + 900 * motion, now, 0.24);
-    iconic.lp.frequency.setTargetAtTime(650 + 900 * motion, now, 0.28);
-    iconic.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
+    // 03 BMW Sport Mode — RPM controls playback speed; road speed controls fade.
+    const rpmNorm = smooth(900, 6500, state.rpm);
+    if (iconic.source) {
+      iconic.source.playbackRate.setTargetAtTime(lerp(0.82, 1.30, rpmNorm), now, 0.12);
+    }
+    iconic.lp.frequency.setTargetAtTime(lerp(2600, 5600, rpmNorm), now, 0.18);
+    iconic.out.gain.setTargetAtTime(env * 0.62, now, SMOOTH);
 
     // 04 Turbo Air — silent cruise (no noise drone!); pure RPM-drop random releases
     tAir.breathGain.gain.setTargetAtTime(0, now, 0.08);
