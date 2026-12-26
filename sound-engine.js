@@ -208,37 +208,47 @@
     fut = { bus, out, lp, oscs, lfoDepth };
   }
 
-  /* 03 Iconic Score — Hans Zimmer × BMW suspended pad
-   * Dedicated 140Hz HPF removes cabin door-panel rattle WITHOUT choking presets 01 & 02!
-   * Inverse detune curve: warm lush ensemble at low speed → clean glide at high speed.
+  /* 03 Cinematic Electric — BMW-inspired original suspended chord pad
+   * Fixed chord tones; speed changes spectral balance and filter brightness, never pitch.
+   * Dedicated 140Hz HPF retained to reduce cabin-panel resonance.
    */
   function buildIconic() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
+
     const iconicHpf = ctx.createBiquadFilter();
     iconicHpf.type = 'highpass';
-    iconicHpf.frequency.value = 140; // dedicated preset-03 cut (zero window shake!)
+    iconicHpf.frequency.value = 140;
     iconicHpf.Q.value = 0.707;
     iconicHpf.connect(bus);
 
     const out = ctx.createGain(); out.gain.value = 0; out.connect(iconicHpf);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; lp.Q.value = 0.8;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 760;
+    lp.Q.value = 0.62;
     lp.connect(out);
 
+    // F add9 voicing: stable musical identity, no speed-linked oscillator pitch.
+    // Upper chord tones gradually emerge as the car accelerates.
     const defs = [
-      ['sine', 1.0, 0.28, 0],
-      ['triangle', 1.0, 0.20, -6],
-      ['triangle', 1.0, 0.20, 6],
-      ['triangle', 1.5, 0.20, -5],
-      ['sine', 2.0, 0.18, 5],
-      ['triangle', 2.25, 0.13, 8],
-      ['sine', 3.0, 0.08, -4]
+      { frequency: 174.61, type: 'sine',     gain: 0.27, speed: -0.10, load: -0.08 },
+      { frequency: 261.63, type: 'sine',     gain: 0.22, speed:  0.04, load:  0.02 },
+      { frequency: 349.23, type: 'triangle', gain: 0.105,speed:  0.18, load:  0.12 },
+      { frequency: 392.00, type: 'sine',     gain: 0.075,speed:  0.22, load:  0.16 },
+      { frequency: 440.00, type: 'sine',     gain: 0.070,speed:  0.28, load:  0.22 },
+      { frequency: 523.25, type: 'triangle', gain: 0.045,speed:  0.34, load:  0.28 }
     ];
-    const voices = defs.map(([type, ratio, baseGain, detuneCents]) => {
-      const o = ctx.createOscillator();
-      o.type = type; o.frequency.value = 65.4; o.detune.value = detuneCents;
-      const g = ctx.createGain(); g.gain.value = baseGain;
-      o.connect(g); g.connect(lp); o.start();
-      return { o, ratio, g, baseGain, detuneCents };
+
+    const voices = defs.map(def => {
+      const osc = ctx.createOscillator();
+      osc.type = def.type;
+      osc.frequency.value = def.frequency;
+      const gain = ctx.createGain();
+      gain.gain.value = def.gain;
+      osc.connect(gain);
+      gain.connect(lp);
+      osc.start();
+      return { osc, gainNode: gain, baseGain: def.gain, speed: def.speed, load: def.load };
     });
 
     iconic = { bus, out, lp, voices };
@@ -441,20 +451,22 @@
     // 02 Future Synth — PURE SPEED + Inverse Wobble Curve (benchmark loudness)
     const futBase = lerp(160, 330, Math.pow(spdNorm, 0.88));
     fut.oscs.forEach(({ osc, ratio, detuneSign }) => {
-      osc.frequency.setTargetAtTime(futBase * ratio, now, SMOOTH);
-      if (detuneSign !== 0) {
-        osc.detune.setTargetAtTime(detuneSign * 4.5 * lowSpeedMotion, now, 0.18);
-      }
-    });
-    fut.lp.frequency.setTargetAtTime(lerp(580, 1280, spdNorm), now, SMOOTH);
-    fut.lfoDepth.gain.setTargetAtTime(0.068 * lowSpeedMotion, now, 0.18);
-    fut.out.gain.setTargetAtTime(env * 0.30, now, SMOOTH);
-
-    // 03 Iconic Score (Hans Zimmer) — Dedicated 140Hz HPF + inverse ensemble detune + Future Synth loudness
-    const icf = 58 * Math.pow(2, spdNorm * 0.92);
+      osc.frequency.setTargetAtT    // 03 Cinematic Electric — fixed F-add9 chord; speed changes timbre, not pitch.
+    const spectralMotion = smooth(0.04, 0.82, spdNorm);
+    const loadMotion = smooth(0.05, 0.88, state.load || 0);
     for (const v of iconic.voices) {
-      v.o.frequency.setTargetAtTime(icf * v.ratio, now, SMOOTH);
-      v.o.detune.setTargetAtTime(v.detuneCents * lowSpeedMotion, now, 0.18);
+      const base = v.gain;
+      const shaped = v.baseGain * Math.max(0.48, 1 + v.speed * spectralMotion + v.load * loadLike);
+      v.gainNode.gain.setTargetAtTime(shaped, now, 0.22);
+    }
+    iconic.lp.frequency.setTargetAtTime(
+      620 + 760 * spectralMotion + 420 * loadLike,
+      now,
+      0.28
+    );
+    iconic.out.gain.setTargetAtTime(env * 0.27, now, SMOOTH);
+
+etuneCents * lowSpeedMotion, now, 0.18);
       const swell = v.ratio >= 2.0 ? (0.35 + 0.85 * loadLike) : (0.72 + 0.35 * loadLike);
       v.g.gain.setTargetAtTime(v.baseGain * swell, now, SMOOTH);
     }
