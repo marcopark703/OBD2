@@ -1,4 +1,4 @@
-const CACHE_NAME = "obd-dashboard-v2.7.1";
+const CACHE_NAME = "obd-dashboard-v2.7.2";
 const FILES = [
   "./",
   "./index.html",
@@ -10,6 +10,8 @@ const FILES = [
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./icons/maskable-192.png",
+  "./icons/maskable-512.png",
   "./icons/favicon-32.png",
   "./icons/favicon-64.png",
   "./icons/apple-touch-icon.png"
