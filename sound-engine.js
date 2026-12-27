@@ -1,7 +1,8 @@
-/* OBD2 Virtual Drive Sound Engine — v2.10.0 (4-Preset Order + BMW i7 Iconic Pure Synth)
+/* OBD2 Virtual Drive Sound Engine — v2.11.0 (4-Preset Order + Bloom Chords Adaptive Pad)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
- * 02 Future Synth: warm 5th SF synth + inverse wobble (benchmark loudness)
+ * 02 Bloom Chords: D minor adaptive chord glide pad (6-voice dual-detune + counter-pitch sub
+ *    + air shimmer; 20 km/h chord zones; ±7 km/h / 4.5 s foot-hold cruise → Fmaj7 ↔ B♭maj7 every 5 s)
  * 03 BMW i7 Iconic: 100% pure Web Audio speed-linked synth (Sub + Dm9/Fmaj7 pad + rising streaks)
  *    4 user-tuned marks linearly interpolated over normalized speed (0.10 / 0.50 / 0.85 / 1.00)
  *    → 1600Hz LP → soft tanh waveshaper → out (no recording file)
@@ -44,7 +45,7 @@
     { u: 0.85, sub: 20, pad: 20, streak: 15, streakStart: 10, streakSpan: 1.55, lpf: 1600, smoothStart: 22, glide: 35 },
     { u: 1.00, sub: 6,  pad: 6,  streak: 0,  streakStart: 10, streakSpan: 1.70, lpf: 1600, smoothStart: 22, glide: 40 }
   ];
-  // Fixed output gain after the waveshaper: keeps iconic about as loud as Electric Glide (0.34) / Future Synth (0.30)
+  // Fixed output gain after the waveshaper: keeps iconic about as loud as Electric Glide (0.34) / Bloom Chords (0.76x)
   // without touching the tuned 4-mark ratios (simulated max ~ -28 dBFS RMS, limiter knee untouched).
   const ICONIC_OUT = 1.1;
 
@@ -76,6 +77,42 @@
     return smooth(0, startN, u) * (0.22 + 0.78 * Math.pow(u, 0.92));
   }
 
+  /* 02 Bloom Chords — D minor adaptive chord pad (ported from scratch/adaptive-bgm/gen.py)
+   * 6-voice dual-detune pad (±0.22% ≈ ±2.6 cents, equal-power pans) with warm 1st/2nd/3rd harmonics
+   * + 2 counter-pitch sub basses (55.0 / 82.4 Hz sink with speed) + D5/A5 air shimmer
+   * → 2400 Hz lowpass → dry + 4-tap stereo delay tail → out.
+   * Main chord follows 20 km/h zones; holding speed within ±7 km/h for 4.5 s enters cruise mode
+   * (Fmaj7 ↔ B♭maj7 every 5 s at 0.84x), leaving on +8 / −10 km/h from the cruise anchor.
+   */
+  const BLOOM_DETUNE = 0.0022;
+  const BLOOM_PANS = [-0.75, 0.75, -0.45, 0.45, -0.25, 0.25];
+  const BLOOM_VOICE_GAINS = [0.19, 0.19, 0.16, 0.15, 0.12, 0.11];
+  const BLOOM_CHORDS = {                           // MIDI notes, 6 voices
+    open:    [50, 57, 62, 69, 62, 69],             // D3 A3 D4 A4 D4 A4  · 0~20 km/h
+    dm9:     [50, 57, 64, 65, 72, 74],             // D3 A3 E4 F4 C5 D5  · 20~60 km/h
+    dm9open: [50, 57, 64, 65, 72, 76],             // D3 A3 E4 F4 C5 E5  · 60~80 km/h (slightly open tension)
+    fmaj7:   [53, 57, 60, 64, 67, 72],             // F3 A3 C4 E4 G4 C5  · cruise cycle A
+    bbmaj7:  [58, 62, 65, 69, 72, 77],             // Bb3 D4 F4 A4 C5 F5 · cruise cycle B
+    bloom:   [50, 57, 62, 65, 76, 81]              // D3 A3 D4 F4 E5 A5  · 80+ km/h
+  };
+  const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  const BLOOM_HZ = {};
+  Object.keys(BLOOM_CHORDS).forEach(k => { BLOOM_HZ[k] = BLOOM_CHORDS[k].map(mtof); });
+  const BLOOM_SUB = [[55.0, 0.72, -0.18], [82.4, 0.28, -0.22]];         // [Hz, amp, counter-pitch oct @ 100 km/h]
+  const BLOOM_AIR = [[74, 0.045, 0.40, -0.8], [81, 0.032, 0.35, 0.8]];  // [MIDI, amp, vibrato Hz, pan]
+  const BLOOM_TAIL = [                                                   // Schroeder-style parallel delay taps [ms, gain]
+    [[73, 0.22], [149, 0.16], [281, 0.11], [419, 0.07]],                // left
+    [[89, 0.22], [173, 0.16], [307, 0.11], [457, 0.07]]                 // right
+  ];
+  const BLOOM_GLIDE = 0.5;       // portamento time constant (s)
+  const BLOOM_CRUISE = { band: 7, hold: 4.5, step: 5.0, up: 8, down: 10, relax: 0.84 };
+  // Output gain: simulated max RMS −26.4 dBFS (open @20) / bloom @100 −27.9 dBFS @ vol 0.7
+  // → sits between Electric Glide (−25.8) and BMW i7 Iconic (−28.5); limiter knee barely touched.
+  const BLOOM_OUT = 0.76;
+
+  // Live cruise state machine for Bloom Chords
+  const bloomLive = { cruise: false, stableRef: 0, stableSince: null, anchor: 0, cruiseIdx: 0, cruiseSwitchAt: 0, chord: 'open' };
+
   const state = {
     power: false,
     preset: PRESETS.includes(loadPref('preset', 'avas')) ? loadPref('preset', 'avas') : 'avas',
@@ -86,7 +123,7 @@
   };
 
   let ctx = null, hpf = null, master = null, limiter = null;
-  let avas = null, fut = null, iconic = null, tAir = null;
+  let avas = null, bloom = null, iconic = null, tAir = null;
   let airBuf = null, burstBuf = null;
   let prevRpm = 800, prevRpmTime = 0, lastReleaseAt = 0, lastApplyT = 0;
   let demoTimer = null, demoStart = 0;
@@ -216,41 +253,72 @@
     avas = { bus, out, lp, layers, bodyOsc, bodySub, bodyLP, bodyGain, lfoDepth };
   }
 
-  /* 02 Future Synth — benchmark loudness + inverse wobble curve
-   * Low speed (≤22 km/h): subtle ±4.5¢ detune width + fixed 2.0Hz shimmer
-   * High speed (≥62 km/h): detune → 0¢ & shimmer → 0 (silky flat glide!)
-   */
-  function buildFuture() {
+  /* 02 Bloom Chords — real-time adaptive chord glide engine (see constants above) */
+  function buildBloom() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.9;
-    lp.connect(out);
-    const defs = [
-      ['sawtooth', 1.0, 0.22, -1],
-      ['sawtooth', 1.0, 0.22, 1],
-      ['triangle', 1.5, 0.22, 0],
-      ['sine', 2.0, 0.10, 0]
-    ];
-    const oscs = defs.map(([type, ratio, amp, detuneSign]) => {
-      const osc = ctx.createOscillator();
-      osc.type = type;
-      osc.detune.value = detuneSign * 4.5;
-      osc.frequency.value = 180 * ratio;
-      const g = ctx.createGain(); g.gain.value = amp;
-      osc.connect(g); g.connect(lp); osc.start();
-      return { osc, ratio, detuneSign };
+
+    // 2400 Hz lowpass, then dry + 4-tap stereo delay tail (parallel delays, no feedback)
+    const preMix = ctx.createGain(); preMix.gain.value = 1;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; lp.Q.value = 0.707;
+    preMix.connect(lp);
+
+    const dry = ctx.createGain(); dry.gain.value = 1; lp.connect(dry); dry.connect(out);
+
+    const split = ctx.createChannelSplitter(2);
+    lp.connect(split);
+    const merger = ctx.createChannelMerger(2);
+    const wet = ctx.createGain(); wet.gain.value = 1; merger.connect(wet); wet.connect(out);
+    for (let ch = 0; ch < 2; ch++) {
+      BLOOM_TAIL[ch].forEach(([ms, g]) => {
+        const dl = ctx.createDelay(1.0); dl.delayTime.value = ms / 1000;
+        const tg = ctx.createGain(); tg.gain.value = g;
+        split.connect(dl, ch); dl.connect(tg); tg.connect(merger, 0, ch);
+      });
+    }
+
+    // Warm pad wave: fundamental + gentle 2nd & 3rd harmonics (0.72 / 0.20 / 0.08, unnormalized like gen.py)
+    const wave = ctx.createPeriodicWave(
+      new Float32Array([0, 0, 0, 0]),
+      new Float32Array([0, 0.72, 0.20, 0.08]),
+      { disableNormalization: true }
+    );
+    const voices = [];
+    for (let v = 0; v < 6; v++) {
+      for (let d = 0; d < 2; d++) {
+        const osc = ctx.createOscillator();
+        osc.setPeriodicWave(wave);
+        osc.frequency.value = 146.83;
+        const g = ctx.createGain(); g.gain.value = BLOOM_VOICE_GAINS[v] * 0.55;
+        const pan = ctx.createStereoPanner();
+        pan.pan.value = clamp(BLOOM_PANS[v] + (d === 1 ? 0.14 : -0.14), -1, 1);
+        osc.connect(g); g.connect(pan); pan.connect(preMix); osc.start();
+        voices.push({ v, d, osc });
+      }
+    }
+
+    // Counter-pitch sub bass: the low body sinks gently as speed rises
+    const subEnv = ctx.createGain(); subEnv.gain.value = 0; subEnv.connect(preMix);
+    const subOscs = BLOOM_SUB.map(([f, a, oct]) => {
+      const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.value = f;
+      const g = ctx.createGain(); g.gain.value = a;
+      osc.connect(g); g.connect(subEnv); osc.start();
+      return { osc, f, a, oct };
     });
 
-    const shimmerNode = ctx.createGain(); shimmerNode.gain.value = 1.0;
-    out.disconnect();
-    out.connect(shimmerNode);
-    shimmerNode.connect(bus);
-    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 2.0;
-    const lfoDepth = ctx.createGain(); lfoDepth.gain.value = 0;
-    lfo.connect(lfoDepth); lfoDepth.connect(shimmerNode.gain);
-    lfo.start();
+    // Bloom air shimmer: D5 (left) / A5 (right) with slow ±0.1% vibrato
+    const airVoices = BLOOM_AIR.map(([midi, amp, vibHz, panVal]) => {
+      const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.value = mtof(midi);
+      const g = ctx.createGain(); g.gain.value = 0;
+      const pan = ctx.createStereoPanner(); pan.pan.value = panVal;
+      osc.connect(g); g.connect(pan); pan.connect(preMix); osc.start();
+      const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = vibHz;
+      const depth = ctx.createGain(); depth.gain.value = 1200 * Math.log2(1.001); // ±1.73 cents
+      lfo.connect(depth); depth.connect(osc.detune); lfo.start();
+      return { osc, g, amp };
+    });
 
-    fut = { bus, out, lp, oscs, lfoDepth };
+    bloom = { bus, out, lp, preMix, voices, subOscs, subEnv, airVoices };
   }
 
   /* 03 BMW i7 Iconic — 100% pure Web Audio speed-linked synth (same engine as the 'BMW i7 사운드 랩' mini-app)
@@ -435,7 +503,7 @@
     airBuf = createNoiseBuffer(2.4);
     burstBuf = createBurstBuffer(0.7);
     buildAvas();
-    buildFuture();
+    buildBloom();
     buildIconic();
     buildTurboAir();
     kickAudio();
@@ -452,11 +520,13 @@
   }
 
   /* Audible gate for the current preset (shouldRun / suspend).
-   * Electric Glide & Future Synth fade to silence at the top of the range (speedEnvelope),
-   * but iconic keeps a faint cruise body at its 항속 mark (6:6:0), so it uses its own envelope.
+   * Electric Glide fades to silence at the top of the range (speedEnvelope),
+   * while iconic keeps a faint cruise body at its 항속 mark (6:6:0) and Bloom Chords keeps
+   * singing through every speed zone, so both use their own audible gate.
    */
   function presetAudibleAt(spd) {
     if (state.preset === 'turboAir') return true;
+    if (state.preset === 'future') return spd >= 2;
     if (state.preset === 'iconic') {
       if (spd < 2) return false;
       const u = clamp(spd / state.fadeSpeed, 0, 1);
@@ -495,12 +565,12 @@
       if (performance.now() - silentSince >= 1600) scheduleSuspend(200);
     }
 
-    const mTarget = active ? state.volume * 0.56 : 0; // calibrated to Future Synth level
+    const mTarget = active ? state.volume * 0.56 : 0; // benchmark master level (calibrated to the original Future Synth loudness)
     master.gain.setTargetAtTime(mTarget, now, active ? 0.08 : 0.12);
 
     // Preset routing
     avas.bus.gain.setTargetAtTime(state.preset === 'avas' ? 1 : 0, now, 0.12);
-    fut.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
+    bloom.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
     iconic.bus.gain.setTargetAtTime(state.preset === 'iconic' ? 1 : 0, now, 0.12);
     tAir.bus.gain.setTargetAtTime(state.preset === 'turboAir' ? 1 : 0, now, 0.12);
 
@@ -527,17 +597,54 @@
     avas.lfoDepth.gain.setTargetAtTime(0.065 * lowSpeedMotion, now, 0.18);
     avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
-    // 02 Future Synth — PURE SPEED + Inverse Wobble Curve (benchmark loudness)
-    const futBase = lerp(160, 330, Math.pow(spdNorm, 0.88));
-    fut.oscs.forEach(({ osc, ratio, detuneSign }) => {
-      osc.frequency.setTargetAtTime(futBase * ratio, now, SMOOTH);
-      if (detuneSign !== 0) {
-        osc.detune.setTargetAtTime(detuneSign * 4.5 * lowSpeedMotion, now, 0.18);
+    // 02 Bloom Chords — adaptive D minor chord pad + foot-hold cruise hysteresis
+    //   cruise enter: speed held within ±7 km/h of the tracked reference for 4.5 s (anchor = current speed)
+    //   cruise cycle: Fmaj7 ↔ B♭maj7 every 5.0 s at 0.84x · exit: anchor +8 (re-accel) / −10 (slow down)
+    const bT = performance.now() / 1000;
+    if (spd < 2) {
+      bloomLive.cruise = false; bloomLive.stableRef = 0; bloomLive.stableSince = null;
+      bloomLive.anchor = 0; bloomLive.cruiseIdx = 0; bloomLive.cruiseSwitchAt = 0;
+    } else if (!bloomLive.cruise) {
+      if (bloomLive.stableSince === null) { bloomLive.stableRef = spd; bloomLive.stableSince = bT; }
+      if (Math.abs(spd - bloomLive.stableRef) <= BLOOM_CRUISE.band) {
+        if (bT - bloomLive.stableSince >= BLOOM_CRUISE.hold) {
+          bloomLive.cruise = true;
+          bloomLive.anchor = spd;
+          bloomLive.cruiseIdx = 0;
+          bloomLive.cruiseSwitchAt = bT;
+        }
+      } else {
+        bloomLive.stableRef = spd; bloomLive.stableSince = bT;
       }
+    } else if (spd >= bloomLive.anchor + BLOOM_CRUISE.up || spd <= bloomLive.anchor - BLOOM_CRUISE.down) {
+      bloomLive.cruise = false;
+      bloomLive.stableRef = spd; bloomLive.stableSince = bT;
+    } else if (bT - bloomLive.cruiseSwitchAt >= BLOOM_CRUISE.step) {
+      bloomLive.cruiseIdx = 1 - bloomLive.cruiseIdx;
+      bloomLive.cruiseSwitchAt = bT;
+    }
+    let bChord;
+    if (bloomLive.cruise) bChord = bloomLive.cruiseIdx === 0 ? 'fmaj7' : 'bbmaj7';
+    else if (spd < 20) bChord = 'open';
+    else if (spd < 60) bChord = 'dm9';
+    else if (spd < 80) bChord = 'dm9open';
+    else bChord = 'bloom';
+    bloomLive.chord = bChord;
+
+    //   smooth portamento glide across every voice (time constant 0.5 s)
+    const bHz = BLOOM_HZ[bChord];
+    bloom.voices.forEach(({ v, d, osc }) => {
+      osc.frequency.setTargetAtTime(bHz[v] * (d === 1 ? 1 + BLOOM_DETUNE : 1 - BLOOM_DETUNE), now, BLOOM_GLIDE);
     });
-    fut.lp.frequency.setTargetAtTime(lerp(580, 1280, spdNorm), now, SMOOTH);
-    fut.lfoDepth.gain.setTargetAtTime(0.068 * lowSpeedMotion, now, 0.18);
-    fut.out.gain.setTargetAtTime(env * 0.30, now, SMOOTH);
+    //   counter-pitch sub: 55.0 / 82.4 Hz drop as speed rises 0→100 km/h
+    const bSpdU = clamp(spd / 100, 0, 1);
+    bloom.subOscs.forEach(s => s.osc.frequency.setTargetAtTime(s.f * Math.pow(2, s.oct * bSpdU), now, 0.6));
+    bloom.subEnv.gain.setTargetAtTime(0.72 * (0.22 + 0.18 * smooth(0, 55, spd)), now, BLOOM_GLIDE);
+    //   air shimmer rises only with the bloom (80+ km/h)
+    const bBloomAmt = smooth(80, 98, spd);
+    bloom.airVoices.forEach(a => a.g.gain.setTargetAtTime(a.amp * bBloomAmt, now, 0.6));
+    //   breathing envelope (fade in 2→14 km/h) × cruise relaxation × calibrated output
+    bloom.out.gain.setTargetAtTime(smooth(2, 14, spd) * (bloomLive.cruise ? BLOOM_CRUISE.relax : 1) * BLOOM_OUT, now, 0.3);
 
     // 03 BMW i7 Iconic — pure speed-linked synth (linear interpolation across the 4 tuned marks)
     iconic.out.gain.setTargetAtTime(icEnv * ICONIC_OUT, now, SMOOTH);
@@ -649,7 +756,8 @@
   }
 
   /* Demo sweep:
-   * - AVAS / Future Synth: smooth 0 → 98 (fade-out!) → 0 km/h speed glide
+   * - AVAS / iconic: smooth 0 → 98 (fade-out) → 0 km/h speed glide
+   * - Bloom Chords: 0→40 → 60 → hold + pedal wobble 55~65 → 100 bloom (23.5 s)
    * - Turbo Air: showcases all 3 random release voices (JDM Stu-tu-tu-tu, HKS Psshhh, Tss-pff)
    */
   function runDemo(onDone) {
@@ -683,6 +791,27 @@
         return;
       }
 
+      if (state.preset === 'future') {
+        // Bloom Chords showcase (0→40 → 60 → 60 항속 55~65 발끝 흔들림 → 100 블룸), 23.5 s
+        let spd;
+        if (t < 2.8) spd = 40 * smooth(0, 2.8, t);
+        else if (t < 5.6) spd = 40 + 20 * smooth(2.8, 5.6, t);
+        else if (t < 10.4) spd = 60;
+        else if (t < 16.8) spd = 60 + 4.2 * Math.sin((t - 10.4) * 2 * Math.PI / 5.2) + 0.8 * Math.sin((t - 10.4) * 2 * Math.PI / 2.1);
+        else if (t < 21.0) spd = 60 + 40 * smooth(16.8, 21.0, t);
+        else if (t < 23.5) spd = 100;
+        else {
+          stopDemo();
+          state.speed = 0;
+          apply(true);
+          if (typeof onDone === 'function') onDone();
+          return;
+        }
+        state.speed = spd;
+        apply(true);
+        return;
+      }
+
       const peak = state.fadeSpeed + 2;
       let spd = 0;
       if (t < 2.4) spd = lerp(0, peak * 0.36, smooth(0, 2.4, t));
@@ -708,7 +837,9 @@
       volume: state.volume,
       fadeSpeed: state.fadeSpeed,
       speed: Math.round(state.speed),
-      rpm: Math.round(state.rpm)
+      rpm: Math.round(state.rpm),
+      cruise: bloomLive.cruise,
+      chord: bloomLive.chord
     };
   }
 

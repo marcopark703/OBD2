@@ -1882,9 +1882,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         <button class="vs-card" type="button" data-vs-preset="future">
           <span class="vs-media">
             <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 12 12 21 3 12 12 3"/><circle cx="12" cy="12" r="2.6"/></svg></span>
-            <img src="./assets/preset-synth.jpg" alt="Future Synth">
+            <img src="./assets/preset-synth.jpg" alt="Bloom Chords">
           </span>
-          <span class="vs-card-body"><b>Future Synth</b><small>5도 화음 SF 신스 · 저속 울렁 → 고속 매끈</small></span>
+          <span class="vs-card-body"><b>Bloom Chords</b><small>D minor 적응형 화음 · 발끝 항속 변화 코드</small></span>
         </button>
         <button class="vs-card" type="button" data-vs-preset="iconic">
           <span class="vs-media">
@@ -1930,7 +1930,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.10.0"></script>
+<script src="./sound-engine.js?v=2.11.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
@@ -1976,12 +1976,15 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   document.querySelectorAll('[data-vs-preset]').forEach(b => b.addEventListener('click', () => S.setPreset(b.dataset.vsPreset)));
   document.querySelectorAll('[data-vs-fade]').forEach(b => b.addEventListener('click', () => S.setFadeSpeed(Number(b.dataset.vsFade))));
   demoBtn.addEventListener('click', () => {
-    const peak = S.getState().fadeSpeed + 2;
+    const st = S.getState();
+    const isBloom = st.preset === 'future';
+    const idleText = isBloom ? '시연 (가속 → 60 항속 변화 코드 → 100 블룸)' : '시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)';
+    const busyText = isBloom ? '시연 중 (0 → 60 항속 → 100 km/h)…' : '시연 중 (0 → ' + (st.fadeSpeed + 2) + ' → 0 km/h)…';
     demoBtn.disabled = true;
-    demoBtn.textContent = '시연 중 (0 → ' + peak + ' → 0 km/h)…';
+    demoBtn.textContent = busyText;
     S.runDemo(() => {
       demoBtn.disabled = false;
-      demoBtn.textContent = '시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)';
+      demoBtn.textContent = idleText;
     });
   });
 })();
