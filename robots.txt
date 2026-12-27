@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://marcopark703.github.io/OBD2/sitemap.xml
