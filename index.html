@@ -2865,7 +2865,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
   <div class="vs-body">
     <section class="vs-panel">
-      <div class="vs-head"><h3>음색 프리셋</h3><span>4 STYLES · CLEAN &amp; BALANCED</span></div>
+      <div class="vs-head"><h3>음색 프리셋</h3><span>5 STYLES · CLEAN &amp; BALANCED</span></div>
       <div class="vs-presets" id="vsPresets">
         <button class="vs-card selected" type="button" data-vs-preset="avas">
           <span class="vs-media">
@@ -2879,7 +2879,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
             <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 12 12 21 3 12 12 3"/><circle cx="12" cy="12" r="2.6"/></svg></span>
             <img src="./assets/preset-synth.jpg" alt="Bloom Chords">
           </span>
-          <span class="vs-card-body"><b>Bloom Chords</b><small>D minor 적응형 화음 · 발끝 항속 변화 코드</small></span>
+          <span class="vs-card-body"><b>Bloom Chords</b><small>D minor 적응형 화음 · 코스팅(타력주행)</small></span>
         </button>
         <button class="vs-card" type="button" data-vs-preset="iconic">
           <span class="vs-media">
@@ -2888,12 +2888,19 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
           </span>
           <span class="vs-card-body"><b>BMW i7 Iconic</b><small>한스 짐머 Dm9 화음 · 속도 연동 구간 보간</small></span>
         </button>
-        <button class="vs-card" type="button" data-vs-preset="turboAir">
+        <button class="vs-card" type="button" data-vs-preset="v8">
           <span class="vs-media">
-            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4a5 5 0 0 1 4 3"/><path d="M20 12a5 5 0 0 1-3 4"/><path d="M12 20a5 5 0 0 1-4-3"/><path d="M4 12a5 5 0 0 1 3-4"/></svg></span>
-            <img src="./assets/preset-turbo.jpg" alt="Turbo Air">
+            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14V9h4l2-2h4l2 2h4v5"/><path d="M2 14h20"/><circle cx="8" cy="15.5" r="1.5"/><circle cx="16" cy="15.5" r="1.5"/></svg></span>
+            <img src="./assets/preset-v8.jpg" alt="Muscle V8">
           </span>
-          <span class="vs-card-body"><b>Turbo Air</b><small>RPM 급하강 시 3종 랜덤 (퓨퓨퓨퓨 포함)</small></span>
+          <span class="vs-card-body"><b>Muscle V8</b><small>크로스플레인 8기통 고동 · 코스팅 여운</small></span>
+        </button>
+        <button class="vs-card" type="button" data-vs-preset="harley">
+          <span class="vs-media">
+            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l8 13 8-13"/><circle cx="6" cy="6.5" r="2"/><circle cx="18" cy="6.5" r="2"/><path d="M9.5 19h5"/></svg></span>
+            <img src="./assets/preset-harley.jpg" alt="Harley V-Twin">
+          </span>
+          <span class="vs-card-body"><b>Harley V-Twin</b><small>45° V트윈 포테이토 고동 · 불균등 박자</small></span>
         </button>
       </div>
     </section>
@@ -2925,7 +2932,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.12.1"></script>
+<script src="./sound-engine.js?v=2.13.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
@@ -2941,6 +2948,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const badge = document.getElementById('vsObdBadge');
   const badgeTxt = document.getElementById('vsObdText');
 
+  function demoLabels(st) {
+    if (st.preset === 'future') return ['시연 (가속 → 60 코스팅 항속 → 100 블룸)', '시연 중 (0 → 60 코스팅 항속 → 100 km/h)…'];
+    if (st.preset === 'v8') return ['시연 (아이들 → 가속 → 코스팅 → 정차)', '시연 중 (아이들 → 가속 → 코스팅 → 정차)…'];
+    if (st.preset === 'harley') return ['시연 (아이들 → 가속 → 고속 포테이토 → 정차)', '시연 중 (아이들 → 가속 → 고속 포테이토 → 정차)…'];
+    return ['시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)', '시연 중 (0 → ' + (st.fadeSpeed + 2) + ' → 0 km/h)…'];
+  }
+
   function syncUI(st) {
     openP && openP.classList.toggle('is-on', st.power);
     pwrBtn.classList.toggle('on', st.power);
@@ -2949,6 +2963,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     volVal.textContent = vol.value + '%';
     document.querySelectorAll('[data-vs-preset]').forEach(b => b.classList.toggle('selected', b.dataset.vsPreset === st.preset));
     document.querySelectorAll('[data-vs-fade]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vsFade) === st.fadeSpeed)));
+    if (demoBtn && !demoBtn.disabled) demoBtn.textContent = demoLabels(st)[0];
   }
 
   function refreshObdBadge() {
@@ -2972,14 +2987,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   document.querySelectorAll('[data-vs-fade]').forEach(b => b.addEventListener('click', () => S.setFadeSpeed(Number(b.dataset.vsFade))));
   demoBtn.addEventListener('click', () => {
     const st = S.getState();
-    const isBloom = st.preset === 'future';
-    const idleText = isBloom ? '시연 (가속 → 60 항속 변화 코드 → 100 블룸)' : '시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)';
-    const busyText = isBloom ? '시연 중 (0 → 60 항속 → 100 km/h)…' : '시연 중 (0 → ' + (st.fadeSpeed + 2) + ' → 0 km/h)…';
+    const labels = demoLabels(st);
+    const idleText = labels[0];
+    const busyText = labels[1];
     demoBtn.disabled = true;
     demoBtn.textContent = busyText;
     S.runDemo(() => {
       demoBtn.disabled = false;
-      demoBtn.textContent = idleText;
+      demoBtn.textContent = demoLabels(S.getState())[0];
     });
   });
 })();

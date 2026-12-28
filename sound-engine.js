@@ -1,17 +1,23 @@
-/* OBD2 Virtual Drive Sound Engine — v2.12.1 (4-Preset Order + Bloom Chords Adaptive Pad)
+/* OBD2 Virtual Drive Sound Engine — v2.13.0 (5-Preset Order + Bloom Chords Coasting Cruise + Muscle V8 + Harley V-Twin)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
- * 02 Bloom Chords: D minor adaptive chord glide pad (6-voice dual-detune + counter-pitch sub
- *    + air shimmer; 20 km/h chord zones; ±7 km/h / 4.5 s foot-hold cruise → 4 upward-only open Fmaj
- *    voicings every 5 s, soft gain fade at the loop reset — no falling glide)
+ * 02 Bloom Chords: D minor adaptive chord glide pad (6-voice dual-detune + counter-pitch sub + air shimmer;
+ *    20 km/h chord zones; ±7 km/h / 4.5 s foot-hold cruise → coasting: entry chord stays frozen (0 Hz pitch
+ *    change), volume 0.68x, LPF 1150 Hz with a slow 12 s ±150 Hz breath (1000–1300 Hz), air shimmer fades out,
+ *    low body ×0.72; exits on +8 / −10 km/h from the anchor → LPF 2400 Hz / 1.0x restore)
  * 03 BMW i7 Iconic: 100% pure Web Audio speed-linked synth (Sub + Dm9/Fmaj7 pad + rising streaks)
  *    4 user-tuned marks linearly interpolated over normalized speed (0.10 / 0.50 / 0.85 / 1.00)
  *    → 1600Hz LP → soft tanh waveshaper → out (no recording file)
- * 04 Turbo Air: silent cruise + random 3-voice RPM-drop air releases (JDM Stu-tu-tu-tu included)
+ * 04 Muscle V8: crossplane 8-cylinder pulse synth (no sample files) — uneven 8-pulse bank pattern, 85–160 Hz
+ *    exhaust resonance, asymmetric soft-clip waveshaper, LP + dedicated 62 Hz highpass; idle 750 → 3600 RPM
+ *    over 0→120 km/h; faint idle burble at 0 km/h; 50–80 km/h steady cruise → relaxed coasting texture
+ * 05 Harley V-Twin: 45° V-twin potato synth (0° / 315° firing → 315° / 405° gaps, currentTime lookahead
+ *    scheduler); 800 → 4200 RPM over 0→120 km/h; bright 180–450 Hz exhaust attack grows with speed; 65 Hz highpass
  * 2-mode full scaling (City 60 / Highway 100) + clean AudioContext.suspend() release.
  * v2.12.1: while powered ON the AudioContext is never suspended (silence at 0 km/h is gain 0 only),
  *          because mobile browsers block a non-gesture ctx.resume() after ctx.suspend(). Suspend only
  *          on explicit power OFF (!state.power && !demoTimer) or pagehide.
+ * v2.13.0: legacy stored 'turboAir' preset falls back to 'v8' (Turbo Air slot replaced by Muscle V8).
  */
 (function (global) {
   'use strict';
@@ -24,7 +30,8 @@
   };
   const SMOOTH = 0.14;
 
-  const PRESETS = ['avas', 'future', 'iconic', 'turboAir'];
+  const PRESETS = ['avas', 'future', 'iconic', 'v8', 'harley'];
+  const LEGACY_PRESET = { turboAir: 'v8' };   // v2.13.0: old Turbo Air slot was replaced by Muscle V8
 
   function loadPref(key, fallback) {
     try {
@@ -96,10 +103,6 @@
     open:    [50, 57, 62, 69, 62, 69],             // D3 A3 D4 A4 D4 A4  · 0~20 km/h
     dm9:     [50, 57, 64, 65, 72, 74],             // D3 A3 E4 F4 C5 D5  · 20~60 km/h
     dm9open: [50, 57, 64, 65, 72, 76],             // D3 A3 E4 F4 C5 E5  · 60~80 km/h (slightly open tension)
-    fmaj7:   [53, 57, 60, 64, 67, 72],             // F3 A3 C4 E4 G4 C5  · cruise 0 (base Fmaj9)
-    fmaj9:   [53, 57, 60, 64, 69, 76],             // F3 A3 C4 E4 A4 E5  · cruise 1 (G4→A4, C5→E5 rise)
-    fmaj9o:  [53, 57, 60, 64, 72, 79],             // F3 A3 C4 E4 C5 G5  · cruise 2 (open 5ths rise)
-    fmaj7t:  [53, 57, 60, 65, 76, 81],             // F3 A3 C4 F4 E5 A5  · cruise 3 (top opens to A5)
     bloom:   [50, 57, 62, 65, 76, 81]              // D3 A3 D4 F4 E5 A5  · 80+ km/h
   };
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -112,24 +115,69 @@
     [[89, 0.22], [173, 0.16], [307, 0.11], [457, 0.07]]                 // right
   ];
   const BLOOM_GLIDE = 0.5;       // portamento time constant (s)
-  const BLOOM_CRUISE = { band: 7, hold: 4.5, step: 5.0, up: 8, down: 10, relax: 0.84, fade: 0.6, holdLow: 1.0, back: 3.0 };
-  // v2.12.1 cruise variation: upward-only open voicings — a downward cruise glide felt like the car
-  // was slowing down ("음이 떨어지는 음이면 속도가 떨어지는 느낌"). Steps 0→1→2→3 only open upward
-  // (base → top per voice: 0 / 0 / 0 / +1 / +9 / +9 semitones, never negative). After the top step the pad loops back
-  // with a soft gain fade (down fade / holdLow / back up) while the voices re-tune under −18 dB,
-  // so the reset is a gentle swell, never a falling portamento.
-  const BLOOM_CRUISE_CHORDS = ['fmaj7', 'fmaj9', 'fmaj9o', 'fmaj7t'];
-  const BLOOM_CRUISE_DIP = 0.12;   // deepest gain factor during the loop-reset fade (~−18 dB)
+  // v2.13.0 coasting cruise: the 4-step ladder and the 20 s loop reset are gone. While cruising, the
+  // speed-zone chord captured at cruise entry (bloomLive.cruiseChord) is held frozen — zero pitch change,
+  // so there is no acceleration/deceleration illusion. Volume rests at 0.68x (0.9 s time constant), the
+  // LPF covers 2400 → 1150 Hz with a slow 12 s ±150 Hz breath (1000–1300 Hz), the air shimmer fades to 0
+  // and the low body drops ×0.72; exiting on +8 km/h restores 2400 Hz / 1.0x / shimmer.
+  const BLOOM_LPF_OPEN = 2400;
+  const BLOOM_CRUISE = {
+    band: 7, hold: 4.5, up: 8, down: 10,
+    relax: 0.68, relaxTau: 0.9, releaseTau: 0.25,
+    lpf: 1150, lpfBreath: 150, lpfPeriod: 12, lpfTau: 0.35, lpfReleaseTau: 0.22,
+    body: 0.72, shimmerTau: 0.8
+  };
+  // Zone chords by speed: 0–20 open · 20–60 dm9 · 60–80 dm9open · 80+ bloom
+  function bloomZoneChord(spd) {
+    if (spd < 20) return 'open';
+    if (spd < 60) return 'dm9';
+    if (spd < 80) return 'dm9open';
+    return 'bloom';
+  }
   // Output gain: simulated max RMS −26.4 dBFS (open @20) / bloom @100 −27.9 dBFS @ vol 0.7
   // → sits between Electric Glide (−25.8) and BMW i7 Iconic (−28.5); limiter knee barely touched.
   const BLOOM_OUT = 0.76;
 
-  // Live cruise state machine for Bloom Chords
-  const bloomLive = { cruise: false, stableRef: 0, stableSince: null, anchor: 0, cruiseIdx: 0, cruiseSwitchAt: 0, resetAt: 0, chord: 'open' };
+  // Live coasting-cruise state machine for Bloom Chords
+  const bloomLive = { cruise: false, stableRef: 0, stableSince: null, anchor: 0, cruiseChord: 'open', chord: 'open' };
+
+  /* 04 Muscle V8 — crossplane V8 pulse engine (pure Web Audio, no sample files)
+   * A firing pulse every 90° crank = 4 per revolution → 750 RPM = 50 Hz pulse rate, 3600 RPM = 240 Hz.
+   * Crossplane banks fire unevenly (L R R L R L L R): V8_FIRE gives each of the 8 pulses its own weight and
+   * pitch scale. Body: low firing thump + 85–160 Hz exhaust resonance bandpass, asymmetric soft clipper, LP.
+   * Dedicated 62 Hz highpass keeps sub-60 Hz door rattle out.
+   */
+  const V8_MAX_SPEED = 120;
+  const V8_RPM_IDLE = 750, V8_RPM_TOP = 3600;
+  const V8_FIRE = [                                // [amplitude, pitch scale] per 720° cycle (8 firings)
+    [1.00, 1.00], [0.82, 0.94], [0.74, 0.90], [0.94, 1.00],
+    [0.84, 0.95], [0.92, 1.00], [1.00, 0.98], [0.80, 0.92]
+  ];
+  const V8_COAST = { lo: 50, hi: 80, band: 4, hold: 2.0, gain: 0.86, lp: 0.68 };
+  // Output gain: measured at vol 0.7 ≈ −26 to −28.5 dBFS over 40–120 km/h (idle ≈ −31 dBFS) — the same
+  // loudness band as Bloom Chords / BMW i7 Iconic, never louder than Electric Glide.
+  const V8_OUT = 0.32;
+  const v8Live = { coast: false, stableRef: 0, stableSince: null };
+
+  /* 05 Harley V-Twin — 45° V-twin potato engine (pure Web Audio, no sample files)
+   * 720° 4-stroke cycle: explosions at 0° and 315° → uneven 315° (short) / 405° (long) firing gaps.
+   * 800 RPM = 13.3 pulses/s (75/96 ms gaps) → 4200 RPM = 70 pulses/s (14/18 ms gaps).
+   * Low body thump + bright 180–450 Hz exhaust attack that opens with speed; dedicated 65 Hz highpass.
+   */
+  const HARLEY_MAX_SPEED = 120;
+  const HARLEY_RPM_IDLE = 800, HARLEY_RPM_TOP = 4200;
+  const HARLEY_GAP = [315 / 720, 405 / 720];       // after pulse 0 (0°→315°), after pulse 1 (315°→720°)
+  const HARLEY_PULSE = [[1.00, 1.00], [0.86, 0.94]]; // front cylinder (heavy) / rear cylinder (lighter, darker)
+  // Output gain: measured at vol 0.7 ≈ −26 to −31 dBFS over 0–120 km/h (idle ≈ −31 dBFS).
+  const HARLEY_OUT = 0.65;
+
+  const storedPreset = loadPref('preset', 'avas');
+  const resolvedPreset = LEGACY_PRESET[storedPreset] || storedPreset;
+  if (storedPreset !== resolvedPreset) savePref('preset', resolvedPreset);   // migrate legacy 'turboAir' → 'v8'
 
   const state = {
     power: false,
-    preset: PRESETS.includes(loadPref('preset', 'avas')) ? loadPref('preset', 'avas') : 'avas',
+    preset: PRESETS.includes(resolvedPreset) ? resolvedPreset : 'avas',
     volume: clamp(parseFloat(loadPref('volume', '0.7')) || 0.7, 0, 1),
     fadeSpeed: normalizeFadeSpeed(loadPref('fadeSpeed', '100')),
     speed: 0,
@@ -137,14 +185,18 @@
   };
 
   let ctx = null, hpf = null, master = null, limiter = null;
-  let avas = null, bloom = null, iconic = null, tAir = null;
-  let airBuf = null, burstBuf = null;
-  let prevRpm = 800, prevRpmTime = 0, lastReleaseAt = 0, lastApplyT = 0;
+  let avas = null, bloom = null, iconic = null, v8 = null, harley = null;
+  let noiseBuf = null;
+  let lastApplyT = 0;
   let demoTimer = null, demoStart = 0;
-  let demoLastReleaseIdx = -1;
   let suspendTimer = null;
   let silentSince = 0;
   const listeners = new Set();
+
+  // Pulse lookahead scheduler state (Muscle V8 / Harley V-Twin)
+  const PULSE_LOOKAHEAD = 0.18;   // seconds of pulse events scheduled ahead on the Web Audio clock
+  const PULSE_TICK_MS = 30;        // guard timer; stops itself when idle/hidden so background tabs never storm
+  const pulseSched = { timer: null, nextTime: 0, idx: 0 };
 
   function emit() {
     const snap = getState();
@@ -156,26 +208,13 @@
     const len = Math.floor(sr * seconds);
     const buf = ctx.createBuffer(1, len, sr);
     const d = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      last = (last + 0.08 * w) / 1.08;
-      d[i] = clamp(last * 3.0, -0.95, 0.95);
-    }
-    const fade = Math.floor(sr * 0.1), start = len - fade;
+    // white exhaust-grit noise with a 50 ms loop crossfade so the loop seam never clicks
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const fade = Math.floor(sr * 0.05), start = len - fade;
     for (let i = 0; i < fade; i++) {
       const t = i / (fade - 1);
       d[start + i] = d[start + i] * Math.cos(t * Math.PI / 2) + d[i] * Math.sin(t * Math.PI / 2);
     }
-    return buf;
-  }
-
-  function createBurstBuffer(seconds) {
-    const sr = ctx.sampleRate;
-    const len = Math.floor(sr * seconds);
-    const buf = ctx.createBuffer(1, len, sr);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.7;
     return buf;
   }
 
@@ -188,6 +227,7 @@
 
   function suspendAudio() {
     cancelSuspend();
+    stopPulseScheduler();
     if (!ctx || ctx.state !== 'running') return;
     try { ctx.suspend(); } catch (_) {}
   }
@@ -212,7 +252,9 @@
     if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
     try {
       const p = ctx.resume();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
+      if (p && typeof p.then === 'function') {
+        p.then(() => { syncPulseScheduler(); }).catch(() => {});
+      }
     } catch (_) {}
   }
 
@@ -409,94 +451,232 @@
     iconic = { bus, out, shaper, lp, subBus, padBus, streakBus, subOscs, padVoices, streakVoices };
   }
 
-  /* 04 Turbo Air — NO continuous engine drone! Pure spool breath + lift-off air release */
-  function buildTurboAir() {
+  /* 04 Muscle V8 — crossplane 8-cylinder pulse engine (pure Web Audio, no sample files)
+   * A firing pulse every 90° crank (= 4 per revolution): 750 RPM → 50 Hz pulse rate, 3600 RPM → 240 Hz.
+   * Chain: firing thump osc + exhaust-bark noise spike → LPF (tone) → asymmetric soft-clip waveshaper
+   * → post LPF → dry + 85–160 Hz exhaust resonance bandpass → idle/drive/coast envelope → 62 Hz highpass → bus.
+   */
+  function buildV8() {
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
-    const breathSrc = ctx.createBufferSource();
-    breathSrc.buffer = airBuf; breathSrc.loop = true; breathSrc.start();
-    const breathBP = ctx.createBiquadFilter(); breathBP.type = 'bandpass'; breathBP.frequency.value = 1650; breathBP.Q.value = 1.9;
-    const breathGain = ctx.createGain(); breathGain.gain.value = 0;
-    breathSrc.connect(breathBP); breathBP.connect(breathGain); breathGain.connect(bus);
-    tAir = { bus, breathBP, breathGain };
+    const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
+    // dedicated sub-60 Hz cut (door-rattle guard)
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 62; hp.Q.value = 0.707; hp.connect(out);
+
+    // asymmetric soft clipper → odd + even exhaust harmonics (crossplane burble)
+    const shaper = ctx.createWaveShaper();
+    const N = 1024, curve = new Float32Array(N), k = 2.3, bias = 0.14;
+    const c0 = Math.tanh(k * bias);
+    const hi = Math.tanh(k * (1 + bias)) - c0, lo = Math.tanh(k * (-1 + bias)) - c0;
+    for (let i = 0; i < N; i++) {
+      const x = (i / (N - 1)) * 2 - 1;
+      const y = Math.tanh(k * (x + bias)) - c0;
+      curve[i] = y >= 0 ? y / hi : y / lo;
+    }
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.85;
+    lp.connect(shaper);
+    const post = ctx.createBiquadFilter(); post.type = 'lowpass'; post.frequency.value = 1800; post.Q.value = 0.707;
+    shaper.connect(post);
+
+    // dry body + parallel 85–160 Hz exhaust resonance (frequency tracks speed in apply())
+    const resBP = ctx.createBiquadFilter(); resBP.type = 'bandpass'; resBP.frequency.value = 110; resBP.Q.value = 1.25;
+    const resGain = ctx.createGain(); resGain.gain.value = 1.0;
+    post.connect(hp);
+    post.connect(resBP); resBP.connect(resGain); resGain.connect(hp);
+
+    // pulse sources: firing thump oscillators + exhaust-bark noise spikes
+    const oscBus = ctx.createGain(); oscBus.gain.value = 1; oscBus.connect(lp);
+    const noiseSrc = ctx.createBufferSource(); noiseSrc.buffer = noiseBuf; noiseSrc.loop = true; noiseSrc.start();
+    const noiseBP = ctx.createBiquadFilter(); noiseBP.type = 'bandpass'; noiseBP.frequency.value = 110; noiseBP.Q.value = 2.2;
+    const noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
+    noiseSrc.connect(noiseBP); noiseBP.connect(noiseGain); noiseGain.connect(lp);
+
+    v8 = { bus, out, hp, shaper, lp, post, oscBus, noiseSrc, noiseBP, noiseGain, resBP, resGain };
   }
 
-  /* 3 Random Turbo Release Voices:
-   * 0 = JDM Stu-tu-tu-tu compressor surge flutter (퓨퓨퓨퓨)
-   * 1 = Clean HKS-style Psshhh blow-off valve air dump (피슈우우)
-   * 2 = Snappy street Tss-pff recirculating release (츳-프)
+  /* 05 Harley V-Twin — 45° V-twin potato pulse engine (pure Web Audio, no sample files)
+   * 720° cycle: explosions at 0° and 315° → 315° short gap, 405° long gap ("potato-potato").
+   * Chain: low body triangle + bright attack osc + exhaust noise spike → LPF (tone) → asymmetric soft clip
+   * → post LPF → dry + 180–450 Hz bright attack bandpass → drive envelope → 65 Hz highpass → bus.
    */
-  function triggerAirRelease(strength, forcedKind) {
-    if (!ctx || !tAir) return;
-    const now = ctx.currentTime;
-    if (forcedKind === undefined && now - lastReleaseAt < 0.85) return;
-    lastReleaseAt = now;
+  function buildHarley() {
+    const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
+    const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
+    // dedicated sub-60 Hz cut (door-rattle guard)
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 65; hp.Q.value = 0.707; hp.connect(out);
 
-    const kind = forcedKind !== undefined ? forcedKind : Math.floor(Math.random() * 3);
-    const s = clamp(strength, 0.35, 1.0);
-
-    if (kind === 0) {
-      // ① JDM Stu-tu-tu-tu (5 rapid decaying pulses)
-      const pulses = 5;
-      const spacing = 0.088;
-      for (let i = 0; i < pulses; i++) {
-        const t0 = now + i * spacing;
-        const decay = Math.pow(0.72, i);
-        const src = ctx.createBufferSource();
-        src.buffer = burstBuf;
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.Q.value = 3.8;
-        const baseFreq = lerp(2450, 1450, i / (pulses - 1)) * lerp(0.9, 1.12, s);
-        bp.frequency.setValueAtTime(baseFreq * 1.18, t0);
-        bp.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, t0 + 0.075);
-
-        const g = ctx.createGain();
-        const peak = 0.34 * s * decay;
-        g.gain.setValueAtTime(0.0001, t0);
-        g.gain.linearRampToValueAtTime(peak, t0 + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.082);
-
-        src.connect(bp); bp.connect(g); g.connect(tAir.bus);
-        src.start(t0);
-        src.stop(t0 + 0.095);
-      }
-    } else if (kind === 1) {
-      // ② Clean HKS-style Psshhh blow-off valve
-      const src = ctx.createBufferSource();
-      src.buffer = burstBuf;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = 2.4;
-      bp.frequency.setValueAtTime(lerp(2200, 3400, s), now);
-      bp.frequency.exponentialRampToValueAtTime(680, now + 0.44);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.32 * s, now + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
-
-      src.connect(bp); bp.connect(g); g.connect(tAir.bus);
-      src.start(now);
-      src.stop(now + 0.52);
-    } else {
-      // ③ Tight street Tss-pff release
-      const src = ctx.createBufferSource();
-      src.buffer = burstBuf;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = 3.1;
-      bp.frequency.setValueAtTime(lerp(2600, 3800, s), now);
-      bp.frequency.exponentialRampToValueAtTime(980, now + 0.16);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.36 * s, now + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-
-      src.connect(bp); bp.connect(g); g.connect(tAir.bus);
-      src.start(now);
-      src.stop(now + 0.22);
+    const shaper = ctx.createWaveShaper();
+    const N = 1024, curve = new Float32Array(N), k = 2.0, bias = 0.18;
+    const c0 = Math.tanh(k * bias);
+    const hi = Math.tanh(k * (1 + bias)) - c0, lo = Math.tanh(k * (-1 + bias)) - c0;
+    for (let i = 0; i < N; i++) {
+      const x = (i / (N - 1)) * 2 - 1;
+      const y = Math.tanh(k * (x + bias)) - c0;
+      curve[i] = y >= 0 ? y / hi : y / lo;
     }
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = 0.85;
+    lp.connect(shaper);
+    const post = ctx.createBiquadFilter(); post.type = 'lowpass'; post.frequency.value = 2600; post.Q.value = 0.707;
+    shaper.connect(post);
+
+    // dry body + parallel 180–450 Hz bright exhaust attack (frequency + gain open with speed)
+    const atkBP = ctx.createBiquadFilter(); atkBP.type = 'bandpass'; atkBP.frequency.value = 260; atkBP.Q.value = 1.35;
+    const atkGain = ctx.createGain(); atkGain.gain.value = 0.5;
+    post.connect(hp);
+    post.connect(atkBP); atkBP.connect(atkGain); atkGain.connect(hp);
+
+    // pulse sources: slow body thumps, bright attack oscillator pulses, exhaust noise spikes
+    const oscBus = ctx.createGain(); oscBus.gain.value = 1; oscBus.connect(lp);
+    const atkBus = ctx.createGain(); atkBus.gain.value = 1; atkBus.connect(lp);
+    const noiseSrc = ctx.createBufferSource(); noiseSrc.buffer = noiseBuf; noiseSrc.loop = true; noiseSrc.start();
+    const noiseBP = ctx.createBiquadFilter(); noiseBP.type = 'bandpass'; noiseBP.frequency.value = 260; noiseBP.Q.value = 1.9;
+    const noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
+    noiseSrc.connect(noiseBP); noiseBP.connect(noiseGain); noiseGain.connect(lp);
+
+    harley = { bus, out, hp, shaper, lp, post, atkBP, atkGain, oscBus, atkBus, noiseSrc, noiseBP, noiseGain };
+  }
+
+  /* ── Firing-pulse scheduler (Muscle V8 / Harley V-Twin) ─────────────────────────────
+   * Web Audio currentTime lookahead: schedules pulse events up to 180 ms ahead on a 30 ms guard timer.
+   * A throttled or background tab never causes a burst (nextTime resyncs to now + 20 ms; hidden tabs skip),
+   * and the timer stops itself when power is OFF, a demo is not running, the preset is neither v8 nor harley,
+   * or the AudioContext is suspended.
+   */
+  function v8RpmAt(spd) {
+    const u = clamp(spd / V8_MAX_SPEED, 0, 1);
+    return V8_RPM_IDLE + (V8_RPM_TOP - V8_RPM_IDLE) * (0.85 * u + 0.15 * u * u);
+  }
+  function harleyRpmAt(spd) {
+    const u = clamp(spd / HARLEY_MAX_SPEED, 0, 1);
+    return HARLEY_RPM_IDLE + (HARLEY_RPM_TOP - HARLEY_RPM_IDLE) * (0.80 * u + 0.20 * u * u);
+  }
+  function nextPulseGap(preset, idx, spd) {
+    if (preset === 'v8') return 15 / v8RpmAt(spd);        // 4 firings per revolution
+    const cycle = 120 / harleyRpmAt(spd);                  // 720° cycle = 2 revolutions
+    return cycle * HARLEY_GAP[idx % 2];
+  }
+
+  function stopPulseScheduler() {
+    if (pulseSched.timer !== null) {
+      clearInterval(pulseSched.timer);
+      pulseSched.timer = null;
+    }
+  }
+
+  function pulseSchedulerNeeded() {
+    if (!ctx || ctx.state !== 'running') return false;
+    if (!(state.power || demoTimer !== null)) return false;
+    return state.preset === 'v8' || state.preset === 'harley';
+  }
+
+  function syncPulseScheduler() {
+    if (pulseSchedulerNeeded()) {
+      if (pulseSched.timer === null) {
+        pulseSched.nextTime = ctx.currentTime + 0.04;
+        pulseSched.idx = 0;
+        pulseSched.timer = setInterval(pulseTick, PULSE_TICK_MS);
+      }
+    } else {
+      stopPulseScheduler();
+    }
+  }
+
+  function pulseTick() {
+    if (!ctx || ctx.state !== 'running') return;
+    if (!(state.power || demoTimer !== null)) { stopPulseScheduler(); return; }
+    const preset = state.preset;
+    if (preset !== 'v8' && preset !== 'harley') { stopPulseScheduler(); return; }
+    if (typeof document !== 'undefined' && document.hidden) return;   // background guard: no runaway backlog
+    const now = ctx.currentTime;
+    if (pulseSched.nextTime < now) pulseSched.nextTime = now + 0.02;  // throttled tab: resync instead of bursting
+    const horizon = now + PULSE_LOOKAHEAD;
+    let guard = 0;
+    while (pulseSched.nextTime < horizon && guard < 64) {
+      const t = pulseSched.nextTime;
+      const spd = state.speed;
+      if (preset === 'v8') scheduleV8Pulse(t, pulseSched.idx, spd);
+      else scheduleHarleyPulse(t, pulseSched.idx, spd);
+      pulseSched.nextTime = t + nextPulseGap(preset, pulseSched.idx, spd);
+      pulseSched.idx = (pulseSched.idx + 1) % 16;
+      guard += 1;
+    }
+  }
+
+  function scheduleV8Pulse(t, idx, spd) {
+    const u = clamp(spd / V8_MAX_SPEED, 0, 1);
+    const [amp, pScale] = V8_FIRE[idx % 8];
+    const coast = v8Live.coast;
+    const resHz = lerp(88, 158, u);                    // 85–160 Hz exhaust resonance
+    const base = resHz * pScale;
+    const interval = 15 / v8RpmAt(spd);
+    // pulse length follows the firing interval so the pulse overlap (and RMS) stays even across the rpm range
+    const dur = clamp(interval * 1.35, 0.007, 0.11);
+    const peak = 0.30 * amp * (coast ? 0.82 : 1.0);   // scaled so overlapping pulses stay inside the soft-clip knee
+
+    // low-frequency firing thump (pitch drops inside each pulse)
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(base * 1.24, t);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.72, t + dur * 0.62);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + Math.min(0.004, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g); g.connect(v8.oscBus);
+    osc.start(t); osc.stop(t + dur + 0.02);
+
+    // exhaust-bark noise spike through the 85–160 Hz resonance bandpass (kept inside the next pulse gap)
+    const nd = Math.min(dur * 0.8, interval * 0.92);
+    const ng = v8.noiseGain.gain;
+    ng.setValueAtTime(0.0001, t);
+    ng.linearRampToValueAtTime(peak * 0.9, t + 0.005);
+    ng.exponentialRampToValueAtTime(0.0001, t + nd);
+  }
+
+  function scheduleHarleyPulse(t, idx, spd) {
+    const u = clamp(spd / HARLEY_MAX_SPEED, 0, 1);
+    const [amp, pScale] = HARLEY_PULSE[idx % 2];       // front cylinder (heavy) → rear (lighter, darker)
+    const cycle = 120 / harleyRpmAt(spd);
+    const gap = cycle * HARLEY_GAP[idx % 2];
+    const bodyHz = lerp(82, 128, u) * pScale;          // low body
+    const atkHz = lerp(195, 420, u) * pScale;          // bright exhaust attack (180–450 Hz)
+
+    // 1) slow, heavy body thump — its length follows the firing gap so overlap and level stay even
+    const bodyDur = clamp(gap * 1.45, 0.022, 0.13);
+    const o1 = ctx.createOscillator(); o1.type = 'triangle';
+    o1.frequency.setValueAtTime(bodyHz * 1.22, t);
+    o1.frequency.exponentialRampToValueAtTime(bodyHz * 0.70, t + bodyDur * 0.72);
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.linearRampToValueAtTime(0.30 * amp, t + Math.min(0.006, bodyDur * 0.3));
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + bodyDur);
+    o1.connect(g1); g1.connect(harley.oscBus);
+    o1.start(t); o1.stop(t + bodyDur + 0.02);
+
+    // 2) bright exhaust attack — grows with speed
+    const atkAmt = 0.16 + 0.42 * smooth(0, 0.55, u);
+    const atkDur = Math.min(0.05, gap * 0.95);
+    const o2 = ctx.createOscillator(); o2.type = 'sawtooth';
+    o2.frequency.setValueAtTime(atkHz * 1.15, t);
+    o2.frequency.exponentialRampToValueAtTime(atkHz * 0.62, t + atkDur * 0.8);
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(0.30 * amp * atkAmt, t + Math.min(0.003, atkDur * 0.25));
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + atkDur);
+    o2.connect(g2); g2.connect(harley.atkBus);
+    o2.start(t); o2.stop(t + atkDur + 0.02);
+
+    // 3) exhaust noise spike through the bright attack bandpass
+    const nd = Math.min(0.055 + 0.025 * u, gap * 0.9);
+    const ng = harley.noiseGain.gain;
+    ng.setValueAtTime(0.0001, t);
+    ng.linearRampToValueAtTime(0.30 * amp * atkAmt * 0.95, t + Math.min(0.004, nd * 0.3));
+    ng.exponentialRampToValueAtTime(0.0001, t + nd);
   }
 
   function ensureAudio() {
@@ -524,12 +704,12 @@
     master.connect(limiter);
     limiter.connect(ctx.destination);
 
-    airBuf = createNoiseBuffer(2.4);
-    burstBuf = createBurstBuffer(0.7);
+    noiseBuf = createNoiseBuffer(1.5);
     buildAvas();
     buildBloom();
     buildIconic();
-    buildTurboAir();
+    buildV8();
+    buildHarley();
     kickAudio();
   }
 
@@ -541,22 +721,6 @@
     const downStart = state.fadeSpeed === 60 ? 0.63 : 0.72;
     const down = 1 - smooth(downStart, 1.0, norm);
     return up * down;
-  }
-
-  /* Audible gate for the current preset (shouldRun / suspend).
-   * Electric Glide fades to silence at the top of the range (speedEnvelope),
-   * while iconic keeps a faint cruise body at its 항속 mark (6:6:0) and Bloom Chords keeps
-   * singing through every speed zone, so both use their own audible gate.
-   */
-  function presetAudibleAt(spd) {
-    if (state.preset === 'turboAir') return true;
-    if (state.preset === 'future') return spd >= 2;
-    if (state.preset === 'iconic') {
-      if (spd < 2) return false;
-      const u = clamp(spd / state.fadeSpeed, 0, 1);
-      return iconicEnvelopeAt(u, iconicParamsAt(u).smoothStart) > 0.001;
-    }
-    return speedEnvelope(spd) > 0.001;
   }
 
   function apply(force) {
@@ -591,7 +755,8 @@
     avas.bus.gain.setTargetAtTime(state.preset === 'avas' ? 1 : 0, now, 0.12);
     bloom.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
     iconic.bus.gain.setTargetAtTime(state.preset === 'iconic' ? 1 : 0, now, 0.12);
-    tAir.bus.gain.setTargetAtTime(state.preset === 'turboAir' ? 1 : 0, now, 0.12);
+    v8.bus.gain.setTargetAtTime(state.preset === 'v8' ? 1 : 0, now, 0.12);
+    harley.bus.gain.setTargetAtTime(state.preset === 'harley' ? 1 : 0, now, 0.12);
 
     // 01 Electric Glide — Exact original NOCAN Taycan (58Hz Shepard + bodySub + 5th body)
     // Scaled cleanly inside the selected mode (60 or 100 km/h) + inverse wobble curve
@@ -616,22 +781,21 @@
     avas.lfoDepth.gain.setTargetAtTime(0.065 * lowSpeedMotion, now, 0.18);
     avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
-    // 02 Bloom Chords — adaptive D minor chord pad + foot-hold cruise hysteresis
+    // 02 Bloom Chords — adaptive D minor chord pad + coasting (타력주행) cruise hysteresis
     //   cruise enter: speed held within ±7 km/h of the tracked reference for 4.5 s (anchor = current speed)
-    //   cruise cycle: Fmaj7 ↔ B♭maj7 every 5.0 s at 0.84x · exit: anchor +8 (re-accel) / −10 (slow down)
+    //   cruise hold : entry chord frozen (0 Hz pitch change) · 0.68x volume · LPF 1150 Hz + 12 s ±150 Hz breath
+    //                 · air shimmer → 0 · low body ×0.72
+    //   cruise exit : anchor +8 km/h (re-accelerate) / −10 km/h (slow down) / spd < 2 → LPF 2400 Hz · 1.0x restore
     const bT = performance.now() / 1000;
     if (spd < 2) {
-      bloomLive.cruise = false; bloomLive.stableRef = 0; bloomLive.stableSince = null;
-      bloomLive.anchor = 0; bloomLive.cruiseIdx = 0; bloomLive.cruiseSwitchAt = 0; bloomLive.resetAt = 0;
+      bloomLive.cruise = false; bloomLive.stableRef = 0; bloomLive.stableSince = null; bloomLive.anchor = 0;
     } else if (!bloomLive.cruise) {
       if (bloomLive.stableSince === null) { bloomLive.stableRef = spd; bloomLive.stableSince = bT; }
       if (Math.abs(spd - bloomLive.stableRef) <= BLOOM_CRUISE.band) {
         if (bT - bloomLive.stableSince >= BLOOM_CRUISE.hold) {
           bloomLive.cruise = true;
           bloomLive.anchor = spd;
-          bloomLive.cruiseIdx = 0;
-          bloomLive.cruiseSwitchAt = bT;
-          bloomLive.resetAt = 0;
+          bloomLive.cruiseChord = bloomZoneChord(spd);   // v2.13.0: hold this chord for the whole cruise
         }
       } else {
         bloomLive.stableRef = spd; bloomLive.stableSince = bT;
@@ -639,60 +803,32 @@
     } else if (spd >= bloomLive.anchor + BLOOM_CRUISE.up || spd <= bloomLive.anchor - BLOOM_CRUISE.down) {
       bloomLive.cruise = false;
       bloomLive.stableRef = spd; bloomLive.stableSince = bT;
-      bloomLive.resetAt = 0;
-    } else if (bT - bloomLive.cruiseSwitchAt >= BLOOM_CRUISE.step) {
-      bloomLive.cruiseSwitchAt = bT;
-      if (bloomLive.cruiseIdx < BLOOM_CRUISE_CHORDS.length - 1) {
-        bloomLive.cruiseIdx += 1;              // open upward: next voicing is higher or equal on every voice
-      } else {
-        bloomLive.resetAt = bT;                // top reached: loop reset = gain fade, re-voice at the bottom
-      }
     }
-    // loop-reset phase: while the pad sits at the bottom of the fade, re-voice from top back to base
-    if (bloomLive.cruise && bloomLive.resetAt && bloomLive.cruiseIdx === BLOOM_CRUISE_CHORDS.length - 1
-        && bT - bloomLive.resetAt >= BLOOM_CRUISE.fade + 0.15) {
-      bloomLive.cruiseIdx = 0;
-    }
-    let bChord;
-    if (bloomLive.cruise) bChord = BLOOM_CRUISE_CHORDS[bloomLive.cruiseIdx];
-    else if (spd < 20) bChord = 'open';
-    else if (spd < 60) bChord = 'dm9';
-    else if (spd < 80) bChord = 'dm9open';
-    else bChord = 'bloom';
+    const bChord = bloomLive.cruise ? bloomLive.cruiseChord : bloomZoneChord(spd);
     bloomLive.chord = bChord;
 
-    //   smooth portamento glide across every voice (time constant 0.5 s)
+    //   smooth portamento glide across every voice (0.5 s) — while coasting the target never moves (0 Hz change)
     const bHz = BLOOM_HZ[bChord];
     bloom.voices.forEach(({ v, d, osc }) => {
       osc.frequency.setTargetAtTime(bHz[v] * (d === 1 ? 1 + BLOOM_DETUNE : 1 - BLOOM_DETUNE), now, BLOOM_GLIDE);
     });
-    //   counter-pitch sub: 55.0 / 82.4 Hz drop as speed rises 0→100 km/h
-    const bSpdU = clamp(spd / 100, 0, 1);
+    //   counter-pitch sub: 55.0 / 82.4 Hz sink with speed — frozen at the anchor while coasting (no pitch drift)
+    const bSpdRef = bloomLive.cruise ? bloomLive.anchor : spd;
+    const bSpdU = clamp(bSpdRef / 100, 0, 1);
     bloom.subOscs.forEach(s => s.osc.frequency.setTargetAtTime(s.f * Math.pow(2, s.oct * bSpdU), now, 0.6));
-    bloom.subEnv.gain.setTargetAtTime(0.72 * (0.22 + 0.18 * smooth(0, 55, spd)), now, BLOOM_GLIDE);
-    //   air shimmer rises only with the bloom (80+ km/h)
+    //   low body: stays alive but rests ×0.72 while coasting
+    bloom.subEnv.gain.setTargetAtTime(0.72 * (0.22 + 0.18 * smooth(0, 55, bSpdRef)) * (bloomLive.cruise ? BLOOM_CRUISE.body : 1), now, BLOOM_GLIDE);
+    //   air shimmer rises only with the bloom (80+ km/h) and fades away while coasting
     const bBloomAmt = smooth(80, 98, spd);
-    bloom.airVoices.forEach(a => a.g.gain.setTargetAtTime(a.amp * bBloomAmt, now, 0.6));
-    //   breathing envelope (fade in 2→14 km/h) × cruise relaxation × loop-reset fade × calibrated output
-    let bResetGain = 1, bTau = 0.3;
-    if (bloomLive.cruise && bloomLive.resetAt) {
-      const rDt = bT - bloomLive.resetAt;
-      const dip = 1 - BLOOM_CRUISE_DIP;
-      const lowEnd = BLOOM_CRUISE.fade + BLOOM_CRUISE.holdLow;
-      if (rDt >= BLOOM_CRUISE.back) {
-        bloomLive.resetAt = 0;
-      } else if (rDt < BLOOM_CRUISE.fade) {
-        bResetGain = 1 - dip * smooth(0, BLOOM_CRUISE.fade, rDt);
-        bTau = 0.12;
-      } else if (rDt < lowEnd) {
-        bResetGain = 1 - dip;
-        bTau = 0.12;
-      } else {
-        bResetGain = 1 - dip * (1 - smooth(lowEnd, BLOOM_CRUISE.back, rDt));
-        bTau = 0.2;
-      }
-    }
-    bloom.out.gain.setTargetAtTime(smooth(2, 14, spd) * (bloomLive.cruise ? BLOOM_CRUISE.relax : 1) * bResetGain * BLOOM_OUT, now, bTau);
+    bloom.airVoices.forEach(a => a.g.gain.setTargetAtTime(bloomLive.cruise ? 0 : a.amp * bBloomAmt, now, bloomLive.cruise ? BLOOM_CRUISE.shimmerTau : 0.35));
+    //   tone cover (LPF): open 2400 Hz → coasting 1150 Hz ± 150 Hz on a slow 12 s breath (1000–1300 Hz)
+    const bLpfTarget = bloomLive.cruise
+      ? BLOOM_CRUISE.lpf + BLOOM_CRUISE.lpfBreath * Math.sin(now * 2 * Math.PI / BLOOM_CRUISE.lpfPeriod)
+      : BLOOM_LPF_OPEN;
+    bloom.lp.frequency.setTargetAtTime(bLpfTarget, now, bloomLive.cruise ? BLOOM_CRUISE.lpfTau : BLOOM_CRUISE.lpfReleaseTau);
+    //   volume: breathing fade-in (2→14 km/h) × coasting relax (0.68x, 0.9 s) × calibrated output
+    const bRelax = bloomLive.cruise ? BLOOM_CRUISE.relax : 1;
+    bloom.out.gain.setTargetAtTime(smooth(2, 14, spd) * bRelax * BLOOM_OUT, now, bloomLive.cruise ? BLOOM_CRUISE.relaxTau : BLOOM_CRUISE.releaseTau);
 
     // 03 BMW i7 Iconic — pure speed-linked synth (linear interpolation across the 4 tuned marks)
     iconic.out.gain.setTargetAtTime(icEnv * ICONIC_OUT, now, SMOOTH);
@@ -725,8 +861,43 @@
       v.g.gain.setTargetAtTime(v.a * icStEnv, now, SMOOTH);
     });
 
-    // 04 Turbo Air — silent cruise (no noise drone!); pure RPM-drop random releases
-    tAir.breathGain.gain.setTargetAtTime(0, now, 0.08);
+    // 04 Muscle V8 — crossplane V8 pulse engine (pulse timing lives in pulseTick / scheduleV8Pulse)
+    const v8U = clamp(spd / V8_MAX_SPEED, 0, 1);
+    const v8T = performance.now() / 1000;
+    if (state.preset === 'v8') {
+      if (spd < V8_COAST.lo || spd > V8_COAST.hi) {
+        v8Live.coast = false; v8Live.stableRef = 0; v8Live.stableSince = null;
+      } else if (!v8Live.coast) {
+        if (v8Live.stableSince === null) { v8Live.stableRef = spd; v8Live.stableSince = v8T; }
+        if (Math.abs(spd - v8Live.stableRef) <= V8_COAST.band) {
+          if (v8T - v8Live.stableSince >= V8_COAST.hold) v8Live.coast = true;   // 50–80 km/h steady → coasting texture
+        } else { v8Live.stableRef = spd; v8Live.stableSince = v8T; }
+      } else if (Math.abs(spd - v8Live.stableRef) > V8_COAST.band + 1) {
+        v8Live.coast = false; v8Live.stableRef = spd; v8Live.stableSince = v8T;
+      }
+    } else {
+      v8Live.coast = false; v8Live.stableRef = 0; v8Live.stableSince = null;
+    }
+    const v8ResHz = lerp(88, 158, v8U);                 // 85–160 Hz exhaust resonance, rises with speed
+    const v8IdleLift = 1 + 0.9 * (1 - smooth(0, 30, spd));   // keeps the 0 km/h idle burble audible (≈ −31 dBFS)
+    v8.out.gain.setTargetAtTime(V8_OUT * v8IdleLift * (0.55 + 0.45 * smooth(2, 38, spd)) * (v8Live.coast ? V8_COAST.gain : 1), now, 0.25);
+    v8.lp.frequency.setTargetAtTime(lerp(720, 1500, v8U) * (v8Live.coast ? V8_COAST.lp : 1), now, 0.18);
+    v8.post.frequency.setTargetAtTime(lerp(1300, 2400, v8U) * (v8Live.coast ? 0.7 : 1), now, 0.2);
+    v8.resBP.frequency.setTargetAtTime(v8ResHz, now, 0.12);
+    v8.noiseBP.frequency.setTargetAtTime(v8ResHz, now, 0.12);
+    v8.resGain.gain.setTargetAtTime(v8Live.coast ? 0.82 : 1.0, now, 0.25);
+
+    // 05 Harley V-Twin — 45° V-twin potato engine (pulse timing lives in pulseTick / scheduleHarleyPulse)
+    const hU = clamp(spd / HARLEY_MAX_SPEED, 0, 1);
+    const hIdleLift = 1 + 0.65 * (1 - smooth(0, 28, spd));   // audible slow idle potato at 0 km/h (≈ −31 dBFS)
+    harley.out.gain.setTargetAtTime(HARLEY_OUT * hIdleLift * (0.58 + 0.42 * smooth(2, 32, spd)), now, 0.25);
+    harley.lp.frequency.setTargetAtTime(lerp(820, 2100, hU), now, 0.18);
+    harley.atkBP.frequency.setTargetAtTime(lerp(195, 430, hU), now, 0.12);   // 180–450 Hz bright attack
+    harley.noiseBP.frequency.setTargetAtTime(lerp(210, 440, hU), now, 0.12);
+    harley.atkGain.gain.setTargetAtTime(0.35 + 0.55 * hU, now, 0.2);
+
+    // keep the pulse lookahead timer in sync with power / preset / ctx.state
+    syncPulseScheduler();
   }
 
   function setSpeed(speedKmh) {
@@ -737,24 +908,8 @@
 
   function setTelemetry(rpm, load, boost, speed) {
     if (demoTimer !== null) return;
-    const nowMs = performance.now();
     if (typeof speed === 'number') state.speed = clamp(Number(speed) || 0, 0, 240);
-    if (typeof rpm === 'number' && rpm > 0) {
-      const r = clamp(Number(rpm) || 0, 0, 9000);
-      if (prevRpmTime > 0) {
-        const dt = clamp((nowMs - prevRpmTime) / 1000, 0.05, 1.0);
-        const drop = prevRpm - r;
-        const dropRate = drop / dt;
-        const active = state.power;
-        // Fire random JDM flutter / BOV / recirc release on crisp RPM drop
-        if (active && state.preset === 'turboAir' && prevRpm >= 1350 && drop >= 220 && dropRate >= 450) {
-          triggerAirRelease(clamp(drop / 900, 0.45, 1.0));
-        }
-      }
-      prevRpm = r;
-      prevRpmTime = nowMs;
-      state.rpm = r;
-    }
+    if (typeof rpm === 'number' && rpm > 0) state.rpm = clamp(Number(rpm) || 0, 0, 9000);
     apply(false);
   }
 
@@ -775,9 +930,11 @@
   }
 
   function setPreset(p) {
+    if (LEGACY_PRESET[p]) p = LEGACY_PRESET[p];   // stored 'turboAir' → 'v8'
     if (!PRESETS.includes(p)) return;
     state.preset = p;
     savePref('preset', p);
+    pulseSched.idx = 0;                           // restart the firing pattern on the new engine
     apply(true);
     emit();
   }
@@ -803,39 +960,57 @@
     }
   }
 
-  /* Demo sweep:
-   * - AVAS / iconic: smooth 0 → 98 (fade-out) → 0 km/h speed glide
-   * - Bloom Chords: 0→40 → 60 → hold + pedal wobble 55~65 → 100 bloom (23.5 s)
-   * - Turbo Air: showcases all 3 random release voices (JDM Stu-tu-tu-tu, HKS Psshhh, Tss-pff)
+  /* Demo sweeps:
+   * - Electric Glide / BMW i7 Iconic: smooth 0 → fadeSpeed+2 → 0 km/h glide (9.2 s)
+   * - Bloom Chords: 0→40 → 60 → hold + pedal wobble 55~65 (coasting cruise) → 100 bloom (23.5 s)
+   * - Muscle V8: idle → 가속 → 65 km/h 코스팅 정속 → 정차 (11.2 s)
+   * - Harley V-Twin: idle → 가속 → 85 km/h 정속 → 110 km/h 고속 포테이토 → 정차 (11.2 s)
    */
   function runDemo(onDone) {
     ensureAudio();
     stopDemo();
     demoStart = performance.now();
-    demoLastReleaseIdx = -1;
 
     demoTimer = setInterval(() => {
       const t = (performance.now() - demoStart) / 1000;
-      if (state.preset === 'turboAir') {
-        state.speed = 40;
-        apply(true);
-        const triggers = [
-          [0.35, 0, 0.9],   // JDM Stu-tu-tu-tu
-          [1.85, 1, 0.85],  // HKS Psshhh
-          [3.20, 2, 0.9]    // Street Tss-pff
-        ];
-        triggers.forEach(([when, kind, strength], idx) => {
-          if (t >= when && demoLastReleaseIdx < idx) {
-            demoLastReleaseIdx = idx;
-            triggerAirRelease(strength, kind);
-          }
-        });
-        if (t >= 4.2) {
+      if (state.preset === 'v8') {
+        // Muscle V8 showcase: idle → accelerate → 65 km/h coasting hold → stop, 11.2 s
+        let spd;
+        if (t < 1.2) spd = 0;
+        else if (t < 4.0) spd = 65 * smooth(1.2, 4.0, t);
+        else if (t < 7.6) spd = 65;                                     // 2 s steady → coasting texture
+        else if (t < 10.0) spd = 65 * (1 - smooth(7.6, 10.0, t));
+        else if (t < 11.2) spd = 0;
+        else {
           stopDemo();
           state.speed = 0;
           apply(true);
           if (typeof onDone === 'function') onDone();
+          return;
         }
+        state.speed = spd;
+        apply(true);
+        return;
+      }
+
+      if (state.preset === 'harley') {
+        // Harley V-Twin showcase: idle → accelerate → 85 km/h hold → 110 km/h potato → stop, 11.2 s
+        let spd;
+        if (t < 1.2) spd = 0;
+        else if (t < 4.4) spd = 85 * smooth(1.2, 4.4, t);
+        else if (t < 6.4) spd = 85;
+        else if (t < 8.0) spd = 85 + 25 * smooth(6.4, 8.0, t);
+        else if (t < 10.2) spd = 110 * (1 - smooth(8.0, 10.2, t));
+        else if (t < 11.2) spd = 0;
+        else {
+          stopDemo();
+          state.speed = 0;
+          apply(true);
+          if (typeof onDone === 'function') onDone();
+          return;
+        }
+        state.speed = spd;
+        apply(true);
         return;
       }
 
@@ -887,7 +1062,8 @@
       speed: Math.round(state.speed),
       rpm: Math.round(state.rpm),
       cruise: bloomLive.cruise,
-      chord: bloomLive.chord
+      chord: bloomLive.chord,
+      v8Coast: v8Live.coast
     };
   }
 
@@ -906,7 +1082,7 @@
    */
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && state.power) tryResume();
+      if (!document.hidden && state.power) { tryResume(); syncPulseScheduler(); }
     });
   }
 
