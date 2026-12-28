@@ -2926,13 +2926,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     </section>
 
     <section class="vs-panel">
-      <div class="vs-head"><h3>미리 듣기</h3><span>0 → 98 → 0 KM/H</span></div>
-      <button class="vs-demo-btn" id="vsDemoBtn" type="button">시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)</button>
+      <div class="vs-head"><h3>미리 듣기</h3><span>0 → 60 → 100 → 0 KM/H</span></div>
+      <button class="vs-demo-btn" id="vsDemoBtn" type="button">시연 (저속 → 가속 → 항속 → 재가속 → 천천히 정차)</button>
     </section>
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.13.0"></script>
+<script src="./sound-engine.js?v=2.13.1"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
@@ -2948,12 +2948,10 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const badge = document.getElementById('vsObdBadge');
   const badgeTxt = document.getElementById('vsObdText');
 
-  function demoLabels(st) {
-    if (st.preset === 'future') return ['시연 (가속 → 60 코스팅 항속 → 100 블룸)', '시연 중 (0 → 60 코스팅 항속 → 100 km/h)…'];
-    if (st.preset === 'v8') return ['시연 (아이들 → 가속 → 코스팅 → 정차)', '시연 중 (아이들 → 가속 → 코스팅 → 정차)…'];
-    if (st.preset === 'harley') return ['시연 (아이들 → 가속 → 고속 포테이토 → 정차)', '시연 중 (아이들 → 가속 → 고속 포테이토 → 정차)…'];
-    return ['시연 (저속 진입 → 가속 → 95km/h 소거 → 감속)', '시연 중 (0 → ' + (st.fadeSpeed + 2) + ' → 0 km/h)…'];
-  }
+  // v2.13.1: the demo is one shared 22 s curve for all 5 presets — the button text never changes per preset.
+  const DEMO_LABEL_IDLE = '시연 (저속 → 가속 → 항속 → 재가속 → 천천히 정차)';
+  const DEMO_LABEL_BUSY = '시연 중 (저속 → 가속 → 항속 → 재가속 → 천천히 정차)…';
+  function demoLabels() { return [DEMO_LABEL_IDLE, DEMO_LABEL_BUSY]; }
 
   function syncUI(st) {
     openP && openP.classList.toggle('is-on', st.power);
@@ -2963,7 +2961,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     volVal.textContent = vol.value + '%';
     document.querySelectorAll('[data-vs-preset]').forEach(b => b.classList.toggle('selected', b.dataset.vsPreset === st.preset));
     document.querySelectorAll('[data-vs-fade]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vsFade) === st.fadeSpeed)));
-    if (demoBtn && !demoBtn.disabled) demoBtn.textContent = demoLabels(st)[0];
+    if (demoBtn && !demoBtn.disabled) demoBtn.textContent = demoLabels()[0];
   }
 
   function refreshObdBadge() {
@@ -2986,15 +2984,12 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   document.querySelectorAll('[data-vs-preset]').forEach(b => b.addEventListener('click', () => S.setPreset(b.dataset.vsPreset)));
   document.querySelectorAll('[data-vs-fade]').forEach(b => b.addEventListener('click', () => S.setFadeSpeed(Number(b.dataset.vsFade))));
   demoBtn.addEventListener('click', () => {
-    const st = S.getState();
-    const labels = demoLabels(st);
-    const idleText = labels[0];
-    const busyText = labels[1];
+    const labels = demoLabels();
     demoBtn.disabled = true;
-    demoBtn.textContent = busyText;
+    demoBtn.textContent = labels[1];
     S.runDemo(() => {
       demoBtn.disabled = false;
-      demoBtn.textContent = demoLabels(S.getState())[0];
+      demoBtn.textContent = demoLabels()[0];
     });
   });
 })();

@@ -1,4 +1,4 @@
-/* OBD2 Virtual Drive Sound Engine — v2.13.0 (5-Preset Order + Bloom Chords Coasting Cruise + Muscle V8 + Harley V-Twin)
+/* OBD2 Virtual Drive Sound Engine — v2.13.1 (5-Preset Order + Bloom Chords Coasting Cruise + Muscle V8 + Harley V-Twin)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Bloom Chords: D minor adaptive chord glide pad (6-voice dual-detune + counter-pitch sub + air shimmer;
@@ -18,6 +18,10 @@
  *          because mobile browsers block a non-gesture ctx.resume() after ctx.suspend(). Suspend only
  *          on explicit power OFF (!state.power && !demoTimer) or pagehide.
  * v2.13.0: legacy stored 'turboAir' preset falls back to 'v8' (Turbo Air slot replaced by Muscle V8).
+ * v2.13.1: one unified 22.0 s demo timeline shared by all 5 presets — 저속 0→18 (0–2.0 s) → 가속 18→60
+ *          (2.0–5.5 s) → 항속 60 (5.5–12.5 s) → 재가속 60→100 (12.5–16.5 s) → 천천히 정차 100→0 (16.5–22.0 s).
+ *          While the demo runs it always uses full 100 km/h scaling so the City/Highway fadeSpeed setting
+ *          never compresses the demo curve; the user's fadeSpeed pref itself is untouched.
  */
 (function (global) {
   'use strict';
@@ -714,11 +718,12 @@
   }
 
   /* Scaled speed envelope: full curve compressed into 0–60 (City) or stretched across 0–100 (Highway) */
-  function speedEnvelope(spd) {
+  function speedEnvelope(spd, fadeSpeed) {
     if (spd < 2) return 0;
-    const norm = clamp(spd / state.fadeSpeed, 0, 1);
+    const fs = fadeSpeed || state.fadeSpeed;
+    const norm = clamp(spd / fs, 0, 1);
     const up = smooth(0.02, 0.18, norm);
-    const downStart = state.fadeSpeed === 60 ? 0.63 : 0.72;
+    const downStart = fs === 60 ? 0.63 : 0.72;
     const down = 1 - smooth(downStart, 1.0, norm);
     return up * down;
   }
@@ -730,8 +735,11 @@
     lastApplyT = now;
 
     const spd = state.speed;
-    const spdNorm = clamp(spd / state.fadeSpeed, 0, 1);
-    const env = speedEnvelope(spd);
+    // v2.13.1: the shared demo always plays the full 0→60→100→0 curve at 100 km/h scaling,
+    // whatever the City (60) / Highway (100) fadeSpeed chip is set to. The pref itself is not changed.
+    const fadeSpeed = demoTimer !== null ? 100 : state.fadeSpeed;
+    const spdNorm = clamp(spd / fadeSpeed, 0, 1);
+    const env = speedEnvelope(spd, fadeSpeed);
     const icP = iconicParamsAt(spdNorm);
     const icEnv = spd < 2 ? 0 : iconicEnvelopeAt(spdNorm, icP.smoothStart);
 
@@ -960,12 +968,36 @@
     }
   }
 
-  /* Demo sweeps:
-   * - Electric Glide / BMW i7 Iconic: smooth 0 → fadeSpeed+2 → 0 km/h glide (9.2 s)
-   * - Bloom Chords: 0→40 → 60 → hold + pedal wobble 55~65 (coasting cruise) → 100 bloom (23.5 s)
-   * - Muscle V8: idle → 가속 → 65 km/h 코스팅 정속 → 정차 (11.2 s)
-   * - Harley V-Twin: idle → 가속 → 85 km/h 정속 → 110 km/h 고속 포테이토 → 정차 (11.2 s)
+  /* Demo — v2.13.1 one shared 22.0 s timeline for all 5 presets (no per-preset branches):
+   *   0.0– 2.0 s  저속          0 → 18 km/h   (smoothstep 출발)
+   *   2.0– 5.5 s  가속         18 → 60 km/h
+   *   5.5–12.5 s  항속         60 km/h 정속 7.0 s (발끝 흔들림 없는 깔끔한 유지; ±7 안)
+   *                              → Bloom Chords cruise(4.5 s hold) enters during the hold,
+   *                                Muscle V8 coast(2.0 s hold) enters during the hold
+   *  12.5–16.5 s  재가속       60 → 100 km/h (anchor +8 km/h → cruise / coast released)
+   *  16.5–22.0 s  천천히 정차  100 → 0 km/h   (5.5 s 완만한 감속)
    */
+  const DEMO_DURATION = 22.0;
+  const DEMO_SEGMENTS = [
+    { until: 2.0,  from: 0,   to: 18 },
+    { until: 5.5,  from: 18,  to: 60 },
+    { until: 12.5, from: 60,  to: 60 },
+    { until: 16.5, from: 60,  to: 100 },
+    { until: DEMO_DURATION, from: 100, to: 0 }
+  ];
+  function demoCurveSpeed(t) {
+    let prev = 0;
+    for (let i = 0; i < DEMO_SEGMENTS.length; i++) {
+      const seg = DEMO_SEGMENTS[i];
+      if (t < seg.until) {
+        if (seg.from === seg.to) return seg.from;              // clean 60 km/h hold
+        return seg.from + (seg.to - seg.from) * smooth(prev, seg.until, t);
+      }
+      prev = seg.until;
+    }
+    return 0;
+  }
+
   function runDemo(onDone) {
     ensureAudio();
     stopDemo();
@@ -973,82 +1005,14 @@
 
     demoTimer = setInterval(() => {
       const t = (performance.now() - demoStart) / 1000;
-      if (state.preset === 'v8') {
-        // Muscle V8 showcase: idle → accelerate → 65 km/h coasting hold → stop, 11.2 s
-        let spd;
-        if (t < 1.2) spd = 0;
-        else if (t < 4.0) spd = 65 * smooth(1.2, 4.0, t);
-        else if (t < 7.6) spd = 65;                                     // 2 s steady → coasting texture
-        else if (t < 10.0) spd = 65 * (1 - smooth(7.6, 10.0, t));
-        else if (t < 11.2) spd = 0;
-        else {
-          stopDemo();
-          state.speed = 0;
-          apply(true);
-          if (typeof onDone === 'function') onDone();
-          return;
-        }
-        state.speed = spd;
-        apply(true);
-        return;
-      }
-
-      if (state.preset === 'harley') {
-        // Harley V-Twin showcase: idle → accelerate → 85 km/h hold → 110 km/h potato → stop, 11.2 s
-        let spd;
-        if (t < 1.2) spd = 0;
-        else if (t < 4.4) spd = 85 * smooth(1.2, 4.4, t);
-        else if (t < 6.4) spd = 85;
-        else if (t < 8.0) spd = 85 + 25 * smooth(6.4, 8.0, t);
-        else if (t < 10.2) spd = 110 * (1 - smooth(8.0, 10.2, t));
-        else if (t < 11.2) spd = 0;
-        else {
-          stopDemo();
-          state.speed = 0;
-          apply(true);
-          if (typeof onDone === 'function') onDone();
-          return;
-        }
-        state.speed = spd;
-        apply(true);
-        return;
-      }
-
-      if (state.preset === 'future') {
-        // Bloom Chords showcase (0→40 → 60 → 60 항속 55~65 발끝 흔들림 → 100 블룸), 23.5 s
-        let spd;
-        if (t < 2.8) spd = 40 * smooth(0, 2.8, t);
-        else if (t < 5.6) spd = 40 + 20 * smooth(2.8, 5.6, t);
-        else if (t < 10.4) spd = 60;
-        else if (t < 16.8) spd = 60 + 4.2 * Math.sin((t - 10.4) * 2 * Math.PI / 5.2) + 0.8 * Math.sin((t - 10.4) * 2 * Math.PI / 2.1);
-        else if (t < 21.0) spd = 60 + 40 * smooth(16.8, 21.0, t);
-        else if (t < 23.5) spd = 100;
-        else {
-          stopDemo();
-          state.speed = 0;
-          apply(true);
-          if (typeof onDone === 'function') onDone();
-          return;
-        }
-        state.speed = spd;
-        apply(true);
-        return;
-      }
-
-      const peak = state.fadeSpeed + 2;
-      let spd = 0;
-      if (t < 2.4) spd = lerp(0, peak * 0.36, smooth(0, 2.4, t));
-      else if (t < 4.8) spd = lerp(peak * 0.36, peak * 0.72, smooth(2.4, 4.8, t));
-      else if (t < 7.0) spd = lerp(peak * 0.72, peak, smooth(4.8, 7.0, t));
-      else if (t < 9.2) spd = lerp(peak, 0, smooth(7.0, 9.2, t));
-      else {
+      if (t >= DEMO_DURATION) {
         stopDemo();
         state.speed = 0;
         apply(true);
         if (typeof onDone === 'function') onDone();
         return;
       }
-      state.speed = spd;
+      state.speed = demoCurveSpeed(t);
       apply(true);
     }, 40);
   }
@@ -1091,6 +1055,7 @@
     setPower, togglePower,
     setPreset, setVolume, setFadeSpeed,
     setSpeed, setTelemetry,
-    runDemo, stopDemo
+    runDemo, stopDemo,
+    DEMO_DURATION
   };
 })(window);
