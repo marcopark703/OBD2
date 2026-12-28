@@ -1,5 +1,5 @@
-/* OBD2 Virtual Drive Sound Engine — v2.13.1 (5-Preset Order + Bloom Chords Coasting Cruise + Muscle V8 + Harley V-Twin)
- * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
+/* OBD2 Virtual Drive Sound Engine — v2.14.0 (Engine_Sim AudioWorklet physics engine for 04 Muscle V8 & 05 Harley V-Twin)
+ * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01–03)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Bloom Chords: D minor adaptive chord glide pad (6-voice dual-detune + counter-pitch sub + air shimmer;
  *    20 km/h chord zones; ±7 km/h / 4.5 s foot-hold cruise → coasting: entry chord stays frozen (0 Hz pitch
@@ -8,12 +8,14 @@
  * 03 BMW i7 Iconic: 100% pure Web Audio speed-linked synth (Sub + Dm9/Fmaj7 pad + rising streaks)
  *    4 user-tuned marks linearly interpolated over normalized speed (0.10 / 0.50 / 0.85 / 1.00)
  *    → 1600Hz LP → soft tanh waveshaper → out (no recording file)
- * 04 Muscle V8: crossplane 8-cylinder pulse synth (no sample files) — uneven 8-pulse bank pattern, 85–160 Hz
- *    exhaust resonance, asymmetric soft-clip waveshaper, LP + dedicated 62 Hz highpass; idle 750 → 3600 RPM
- *    over 0→120 km/h; faint idle burble at 0 km/h; 50–80 km/h steady cruise → relaxed coasting texture
- * 05 Harley V-Twin: 45° V-twin potato synth (0° / 315° firing → 315° / 405° gaps, currentTime lookahead
- *    scheduler); 800 → 4200 RPM over 0→120 km/h; bright 180–450 Hz exhaust attack grows with speed; 65 Hz highpass
- * 2-mode full scaling (City 60 / Highway 100) + clean AudioContext.suspend() release.
+ * 04 Muscle V8 · 05 Harley V-Twin (v2.14.0): real physical engine core vendored from
+ *    YigitSalihEmecen/Engine_Sim (MIT — vendor/engine-sim/THIRD_PARTY_NOTICE.md): AudioWorklet
+ *    event-driven combustion source + exhaust waveguides + driveline/clutch + shift state machine.
+ *    Driven purely by OBD/demo speed (km/h) through a virtual drivetrain adapter below:
+ *      04 Muscle V8   (EngineSim v8cross + muscle chassis, 6-speed): 25 / 50 / 70 / 95 / 120 km/h
+ *      05 Harley V-Twin (EngineSim vtwin + light cruiser chassis, 5-speed): 30 / 50 / 70 / 95 km/h
+ *      ±3 km/h shift hysteresis · virtual throttle from speed slope (Δv/Δt) · 0 km/h real idle.
+ * 2-mode full scaling (City 60 / Highway 100 — presets 01–03) + clean AudioContext.suspend() release.
  * v2.12.1: while powered ON the AudioContext is never suspended (silence at 0 km/h is gain 0 only),
  *          because mobile browsers block a non-gesture ctx.resume() after ctx.suspend(). Suspend only
  *          on explicit power OFF (!state.power && !demoTimer) or pagehide.
@@ -22,8 +24,14 @@
  *          (2.0–5.5 s) → 항속 60 (5.5–12.5 s) → 재가속 60→100 (12.5–16.5 s) → 천천히 정차 100→0 (16.5–22.0 s).
  *          While the demo runs it always uses full 100 km/h scaling so the City/Highway fadeSpeed setting
  *          never compresses the demo curve; the user's fadeSpeed pref itself is untouched.
+ * v2.14.0: 04 Muscle V8 & 05 Harley V-Twin now run the real Engine_Sim combustion engine; the legacy
+ *          pulse-synth code and its AudioContext lookahead scheduler were removed. If Engine_Sim cannot
+ *          load (module/worklet blocked or unsupported browser) a console warning is logged, the V8 /
+ *          V-Twin presets stay silent, and presets 01–03 keep working untouched.
  */
 (function (global) {
+  'use strict';
+
   'use strict';
 
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -145,35 +153,91 @@
   // Live coasting-cruise state machine for Bloom Chords
   const bloomLive = { cruise: false, stableRef: 0, stableSince: null, anchor: 0, cruiseChord: 'open', chord: 'open' };
 
-  /* 04 Muscle V8 — crossplane V8 pulse engine (pure Web Audio, no sample files)
-   * A firing pulse every 90° crank = 4 per revolution → 750 RPM = 50 Hz pulse rate, 3600 RPM = 240 Hz.
-   * Crossplane banks fire unevenly (L R R L R L L R): V8_FIRE gives each of the 8 pulses its own weight and
-   * pitch scale. Body: low firing thump + 85–160 Hz exhaust resonance bandpass, asymmetric soft clipper, LP.
-   * Dedicated 62 Hz highpass keeps sub-60 Hz door rattle out.
+  /* ══ 04 Muscle V8 · 05 Harley V-Twin — Engine_Sim virtual drivetrain adapter (v2.14.0) ══════════
+   * Engine_Sim (vendored, MIT) runs the real engine/driveline physics; OBD2 only knows speed (km/h),
+   * so this adapter turns that single input into gear changes + pedal inputs:
+   *
+   *   • Virtual automatic gearbox — shifts on the speed itself, ±3 km/h hysteresis (no hunting):
+   *       04 Muscle V8   (6-speed, v8cross · muscle chassis): 0–25 / 25–50 / 50–70 / 70–95 / 95–120 / 120+
+   *       05 Harley V-Twin (5-speed cruiser, vtwin · light cruiser chassis): 0–30 / 30–50 / 50–70 / 70–95 / 95+
+   *     Each ratio table is set so every gear sweeps up to ~3,800–4,200 rpm before the boundary:
+   *     the Engine_Sim shift cut → clutch open → sync → engage then drops revs and climbs again.
+   *   • Virtual throttle from speed slope (Δv/Δt):
+   *       accelerating : 0.40 → 1.00 (V8) / 0.42 → 0.70 (touring V-Twin, soft 50–70 % pull)
+   *       steady cruise: 0.11 base + speed-error trim (engine barely loaded)
+   *       decel/coast  : throttle 0 → Engine_Sim overrun / exhaust pops; brake only as needed for the curve
+   *     plus a proportional / derivative speed servo so sim road speed follows the OBD/demo speed.
+   *   • At 0 km/h with power ON the car is held on the brake in 1st → the real combustion idle
+   *     (두두두두 / 부르르르) plays continuously.
+   *   • Power OFF or switching to 01–03 muting: esBus gain → 0 and the sim is disposed (zero overlap).
+   *
+   * Virtual drivetrain calibration: Engine_Sim's stock profiles are tuned for its own chassis dyno demo
+   * (v-twin = 125 N·m at 9,500 rpm). To let the sim track our 22 s demo ramps while keeping the soft
+   * 50–70 % throttle the user asked for, the virtual car uses a custom ratio table, a light cruiser
+   * chassis for the V-Twin, and a torque-only override (peakTorque / peakTorqueRpm). The engine's
+   * firing geometry, exhaust waveguides, intake, pulse model and voice mix — i.e. everything that
+   * makes the sound — are the stock Engine_Sim data.
    */
-  const V8_MAX_SPEED = 120;
-  const V8_RPM_IDLE = 750, V8_RPM_TOP = 3600;
-  const V8_FIRE = [                                // [amplitude, pitch scale] per 720° cycle (8 firings)
-    [1.00, 1.00], [0.82, 0.94], [0.74, 0.90], [0.94, 1.00],
-    [0.84, 0.95], [0.92, 1.00], [1.00, 0.98], [0.80, 0.92]
-  ];
-  const V8_COAST = { lo: 50, hi: 80, band: 4, hold: 2.0, gain: 0.86, lp: 0.68 };
-  // Output gain: measured at vol 0.7 ≈ −26 to −28.5 dBFS over 40–120 km/h (idle ≈ −31 dBFS) — the same
-  // loudness band as Bloom Chords / BMW i7 Iconic, never louder than Electric Glide.
-  const V8_OUT = 0.32;
-  const v8Live = { coast: false, stableRef: 0, stableSince: null };
+  const ENGINE_SIM_URL = './vendor/engine-sim/engine-sim.js';
+  const ES_GEAR_HYST = 3;      // km/h below an upshift boundary before shifting back down
+  const ES_TICK_MS = 20;       // 50 Hz physics + controller tick while an Engine_Sim preset is active
 
-  /* 05 Harley V-Twin — 45° V-twin potato engine (pure Web Audio, no sample files)
-   * 720° 4-stroke cycle: explosions at 0° and 315° → uneven 315° (short) / 405° (long) firing gaps.
-   * 800 RPM = 13.3 pulses/s (75/96 ms gaps) → 4200 RPM = 70 pulses/s (14/18 ms gaps).
-   * Low body thump + bright 180–450 Hz exhaust attack that opens with speed; dedicated 65 Hz highpass.
-   */
-  const HARLEY_MAX_SPEED = 120;
-  const HARLEY_RPM_IDLE = 800, HARLEY_RPM_TOP = 4200;
-  const HARLEY_GAP = [315 / 720, 405 / 720];       // after pulse 0 (0°→315°), after pulse 1 (315°→720°)
-  const HARLEY_PULSE = [[1.00, 1.00], [0.86, 0.94]]; // front cylinder (heavy) / rear cylinder (lighter, darker)
-  // Output gain: measured at vol 0.7 ≈ −26 to −31 dBFS over 0–120 km/h (idle ≈ −31 dBFS).
-  const HARLEY_OUT = 0.65;
+  const ES_PRESETS = {
+    v8: {
+      key: 'v8', engineId: 'v8cross', vehicleId: 'muscle', label: 'Muscle V8 · virtual 6-speed',
+      up: [25, 50, 70, 95, 120],                           // 0–25 / 25–50 / 50–70 / 70–95 / 95–120 / 120+
+      gearRatios: [6.245, 3.123, 2.124, 1.565, 1.239, 1.009],   // ~4,000–4,200 rpm at each boundary
+      gearTeeth: [42, 36, 32, 29, 26, 23],
+      vehicle: { mass: 1720, wheelRadius: 0.35, finalDrive: 3.55, dragArea: 0.78,
+                 rollingResistance: 0.016, brakeForce: 12500, gearbox: 'manual', shiftTimeMs: 150 },
+      peakTorque: 950, peakTorqueRpm: 4200,                // torque-only calibration (see comment above)
+      clutchCapacity: 1600,                                 // hold the boosted torque through 6th at WOT
+      busTrim: 1.15, idleLift: 0,                           // vol 0.7 level calibration (~ −21 … −32 dBFS)
+      accelLo: 0.40, accelHi: 1.00, cruiseBase: 0.11, cruiseCap: 0.45,
+      kp: 0.18, kd: 0.04, ki: 0.08, kpBrk: 0.12, brakeErr: 2.5, dvRef: 18, thrTau: 0.12
+    },
+    harley: {
+      key: 'harley', engineId: 'vtwin', vehicleId: 'sports', label: 'Harley V-Twin · cruiser 5-speed',
+      up: [30, 50, 70, 95],                                // 0–30 / 30–50 / 50–70 / 70–95 / 95+
+      gearRatios: [4.304, 2.582, 1.845, 1.359, 1.076],      // ~3,800 rpm upshifts at 50 & 70 km/h
+      gearTeeth: [38, 33, 29, 26, 23],
+      vehicle: { mass: 360, wheelRadius: 0.32, finalDrive: 3.55, dragArea: 0.45,
+                 rollingResistance: 0.015, brakeForce: 3400, gearbox: 'manual', shiftTimeMs: 95 },
+      peakTorque: 350, peakTorqueRpm: 4200,                // ~50 % throttle ≈ demo acceleration (soft 50–70 % pull)
+      clutchCapacity: 1200,                                 // hold the boosted torque through 5th
+      busTrim: 1.36, idleLift: 0.55,                        // vol 0.7 calibration: idle lift keeps 0 km/h ≈ −30 dBFS
+      accelLo: 0.42, accelHi: 0.70, cruiseBase: 0.10, cruiseCap: 0.42,
+      kp: 0.12, kd: 0.03, ki: 0.06, kpBrk: 0.12, brakeErr: 2.5, dvRef: 18, thrTau: 0.12
+    }
+  };
+
+  let esModule = null, esImportPromise = null, esWarned = false;
+  const es = {
+    active: false, key: null, sim: null, token: 0, timer: null, ready: false, error: null, blocked: false,
+    lastMs: 0, hist: [], dvSm: 0, simSlopeSm: 0, prevSim: 0, thrSm: 0, brkSm: 0, errI: 0, gearCmd: 1,
+    rpm: 0, simSpeed: 0, gear: 1, gearCount: 6, throttle: 0, brake: 0,
+    load: 0, overrun: 0, phase: '', shifting: false, worklet: false, coasting: false
+  };
+
+  function loadEngineSim() {
+    if (esModule) return Promise.resolve(esModule);
+    if (!esImportPromise) {
+      let url = ENGINE_SIM_URL;
+      try { url = new URL(ENGINE_SIM_URL, document.baseURI).href; } catch (_) {}
+      esImportPromise = import(url)
+        .then(m => { esModule = m; return m; })
+        .catch(err => {
+          es.error = String((err && err.message) || err);
+          es.blocked = true;
+          if (!esWarned) {
+            esWarned = true;
+            console.warn('[OBD2] Engine_Sim unavailable — 04 Muscle V8 / 05 Harley V-Twin will stay silent; presets 01–03 are unaffected.', err);
+          }
+          return null;
+        });
+    }
+    return esImportPromise;
+  }
 
   const storedPreset = loadPref('preset', 'avas');
   const resolvedPreset = LEGACY_PRESET[storedPreset] || storedPreset;
@@ -188,38 +252,17 @@
     rpm: 800
   };
 
-  let ctx = null, hpf = null, master = null, limiter = null;
-  let avas = null, bloom = null, iconic = null, v8 = null, harley = null;
-  let noiseBuf = null;
+  let ctx = null, hpf = null, master = null, limiter = null, esBus = null, esIn = null;
+  let avas = null, bloom = null, iconic = null;
   let lastApplyT = 0;
   let demoTimer = null, demoStart = 0;
   let suspendTimer = null;
   let silentSince = 0;
   const listeners = new Set();
 
-  // Pulse lookahead scheduler state (Muscle V8 / Harley V-Twin)
-  const PULSE_LOOKAHEAD = 0.18;   // seconds of pulse events scheduled ahead on the Web Audio clock
-  const PULSE_TICK_MS = 30;        // guard timer; stops itself when idle/hidden so background tabs never storm
-  const pulseSched = { timer: null, nextTime: 0, idx: 0 };
-
   function emit() {
     const snap = getState();
     listeners.forEach(fn => { try { fn(snap); } catch (_) {} });
-  }
-
-  function createNoiseBuffer(seconds) {
-    const sr = ctx.sampleRate;
-    const len = Math.floor(sr * seconds);
-    const buf = ctx.createBuffer(1, len, sr);
-    const d = buf.getChannelData(0);
-    // white exhaust-grit noise with a 50 ms loop crossfade so the loop seam never clicks
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const fade = Math.floor(sr * 0.05), start = len - fade;
-    for (let i = 0; i < fade; i++) {
-      const t = i / (fade - 1);
-      d[start + i] = d[start + i] * Math.cos(t * Math.PI / 2) + d[i] * Math.sin(t * Math.PI / 2);
-    }
-    return buf;
   }
 
   function cancelSuspend() {
@@ -231,7 +274,6 @@
 
   function suspendAudio() {
     cancelSuspend();
-    stopPulseScheduler();
     if (!ctx || ctx.state !== 'running') return;
     try { ctx.suspend(); } catch (_) {}
   }
@@ -257,7 +299,7 @@
     try {
       const p = ctx.resume();
       if (p && typeof p.then === 'function') {
-        p.then(() => { syncPulseScheduler(); }).catch(() => {});
+        p.catch(() => {});
       }
     } catch (_) {}
   }
@@ -455,232 +497,205 @@
     iconic = { bus, out, shaper, lp, subBus, padBus, streakBus, subOscs, padVoices, streakVoices };
   }
 
-  /* 04 Muscle V8 — crossplane 8-cylinder pulse engine (pure Web Audio, no sample files)
-   * A firing pulse every 90° crank (= 4 per revolution): 750 RPM → 50 Hz pulse rate, 3600 RPM → 240 Hz.
-   * Chain: firing thump osc + exhaust-bark noise spike → LPF (tone) → asymmetric soft-clip waveshaper
-   * → post LPF → dry + 85–160 Hz exhaust resonance bandpass → idle/drive/coast envelope → 62 Hz highpass → bus.
-   */
-  function buildV8() {
-    const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
-    const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
-    // dedicated sub-60 Hz cut (door-rattle guard)
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 62; hp.Q.value = 0.707; hp.connect(out);
+  /* ── Engine_Sim virtual drivetrain — lifecycle & control loop (v2.14.0) ─────────────────── */
 
-    // asymmetric soft clipper → odd + even exhaust harmonics (crossplane burble)
-    const shaper = ctx.createWaveShaper();
-    const N = 1024, curve = new Float32Array(N), k = 2.3, bias = 0.14;
-    const c0 = Math.tanh(k * bias);
-    const hi = Math.tanh(k * (1 + bias)) - c0, lo = Math.tanh(k * (-1 + bias)) - c0;
-    for (let i = 0; i < N; i++) {
-      const x = (i / (N - 1)) * 2 - 1;
-      const y = Math.tanh(k * (x + bias)) - c0;
-      curve[i] = y >= 0 ? y / hi : y / lo;
+  function deactivateEngineSim() {
+    es.token++;                                             // cancel any pending async activation
+    if (es.timer !== null) { clearInterval(es.timer); es.timer = null; }
+    if (esBus && ctx) {
+      try {
+        const n = ctx.currentTime;
+        esBus.gain.cancelScheduledValues(n);
+        esBus.gain.setTargetAtTime(0, n, 0.02);             // hard mute in ~60 ms before the dispose fade
+      } catch (_) {}
     }
-    shaper.curve = curve;
-    shaper.oversample = '2x';
-
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.85;
-    lp.connect(shaper);
-    const post = ctx.createBiquadFilter(); post.type = 'lowpass'; post.frequency.value = 1800; post.Q.value = 0.707;
-    shaper.connect(post);
-
-    // dry body + parallel 85–160 Hz exhaust resonance (frequency tracks speed in apply())
-    const resBP = ctx.createBiquadFilter(); resBP.type = 'bandpass'; resBP.frequency.value = 110; resBP.Q.value = 1.25;
-    const resGain = ctx.createGain(); resGain.gain.value = 1.0;
-    post.connect(hp);
-    post.connect(resBP); resBP.connect(resGain); resGain.connect(hp);
-
-    // pulse sources: firing thump oscillators + exhaust-bark noise spikes
-    const oscBus = ctx.createGain(); oscBus.gain.value = 1; oscBus.connect(lp);
-    const noiseSrc = ctx.createBufferSource(); noiseSrc.buffer = noiseBuf; noiseSrc.loop = true; noiseSrc.start();
-    const noiseBP = ctx.createBiquadFilter(); noiseBP.type = 'bandpass'; noiseBP.frequency.value = 110; noiseBP.Q.value = 2.2;
-    const noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
-    noiseSrc.connect(noiseBP); noiseBP.connect(noiseGain); noiseGain.connect(lp);
-
-    v8 = { bus, out, hp, shaper, lp, post, oscBus, noiseSrc, noiseBP, noiseGain, resBP, resGain };
+    const sim = es.sim;
+    es.sim = null;
+    if (sim) { try { sim.dispose(); } catch (e) { console.warn('[OBD2] Engine_Sim dispose failed', e); } }
+    es.active = false; es.key = null; es.ready = false;
+    es.rpm = 0; es.simSpeed = 0; es.gear = 0; es.throttle = 0; es.brake = 0;
+    es.load = 0; es.overrun = 0; es.phase = ''; es.shifting = false; es.worklet = false; es.coasting = false;
   }
 
-  /* 05 Harley V-Twin — 45° V-twin potato pulse engine (pure Web Audio, no sample files)
-   * 720° cycle: explosions at 0° and 315° → 315° short gap, 405° long gap ("potato-potato").
-   * Chain: low body triangle + bright attack osc + exhaust noise spike → LPF (tone) → asymmetric soft clip
-   * → post LPF → dry + 180–450 Hz bright attack bandpass → drive envelope → 65 Hz highpass → bus.
-   */
-  function buildHarley() {
-    const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
-    const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
-    // dedicated sub-60 Hz cut (door-rattle guard)
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 65; hp.Q.value = 0.707; hp.connect(out);
-
-    const shaper = ctx.createWaveShaper();
-    const N = 1024, curve = new Float32Array(N), k = 2.0, bias = 0.18;
-    const c0 = Math.tanh(k * bias);
-    const hi = Math.tanh(k * (1 + bias)) - c0, lo = Math.tanh(k * (-1 + bias)) - c0;
-    for (let i = 0; i < N; i++) {
-      const x = (i / (N - 1)) * 2 - 1;
-      const y = Math.tanh(k * (x + bias)) - c0;
-      curve[i] = y >= 0 ? y / hi : y / lo;
+  /* Called from apply(): keep Engine_Sim running exactly when a powered/demo session uses 04 or 05. */
+  function syncEngineSim(active) {
+    const want = !!ctx && !!active && (state.preset === 'v8' || state.preset === 'harley');
+    if (!want) {
+      if (es.active) deactivateEngineSim();
+      return;
     }
-    shaper.curve = curve;
-    shaper.oversample = '2x';
-
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = 0.85;
-    lp.connect(shaper);
-    const post = ctx.createBiquadFilter(); post.type = 'lowpass'; post.frequency.value = 2600; post.Q.value = 0.707;
-    shaper.connect(post);
-
-    // dry body + parallel 180–450 Hz bright exhaust attack (frequency + gain open with speed)
-    const atkBP = ctx.createBiquadFilter(); atkBP.type = 'bandpass'; atkBP.frequency.value = 260; atkBP.Q.value = 1.35;
-    const atkGain = ctx.createGain(); atkGain.gain.value = 0.5;
-    post.connect(hp);
-    post.connect(atkBP); atkBP.connect(atkGain); atkGain.connect(hp);
-
-    // pulse sources: slow body thumps, bright attack oscillator pulses, exhaust noise spikes
-    const oscBus = ctx.createGain(); oscBus.gain.value = 1; oscBus.connect(lp);
-    const atkBus = ctx.createGain(); atkBus.gain.value = 1; atkBus.connect(lp);
-    const noiseSrc = ctx.createBufferSource(); noiseSrc.buffer = noiseBuf; noiseSrc.loop = true; noiseSrc.start();
-    const noiseBP = ctx.createBiquadFilter(); noiseBP.type = 'bandpass'; noiseBP.frequency.value = 260; noiseBP.Q.value = 1.9;
-    const noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
-    noiseSrc.connect(noiseBP); noiseBP.connect(noiseGain); noiseGain.connect(lp);
-
-    harley = { bus, out, hp, shaper, lp, post, atkBP, atkGain, oscBus, atkBus, noiseSrc, noiseBP, noiseGain };
-  }
-
-  /* ── Firing-pulse scheduler (Muscle V8 / Harley V-Twin) ─────────────────────────────
-   * Web Audio currentTime lookahead: schedules pulse events up to 180 ms ahead on a 30 ms guard timer.
-   * A throttled or background tab never causes a burst (nextTime resyncs to now + 20 ms; hidden tabs skip),
-   * and the timer stops itself when power is OFF, a demo is not running, the preset is neither v8 nor harley,
-   * or the AudioContext is suspended.
-   */
-  function v8RpmAt(spd) {
-    const u = clamp(spd / V8_MAX_SPEED, 0, 1);
-    return V8_RPM_IDLE + (V8_RPM_TOP - V8_RPM_IDLE) * (0.85 * u + 0.15 * u * u);
-  }
-  function harleyRpmAt(spd) {
-    const u = clamp(spd / HARLEY_MAX_SPEED, 0, 1);
-    return HARLEY_RPM_IDLE + (HARLEY_RPM_TOP - HARLEY_RPM_IDLE) * (0.80 * u + 0.20 * u * u);
-  }
-  function nextPulseGap(preset, idx, spd) {
-    if (preset === 'v8') return 15 / v8RpmAt(spd);        // 4 firings per revolution
-    const cycle = 120 / harleyRpmAt(spd);                  // 720° cycle = 2 revolutions
-    return cycle * HARLEY_GAP[idx % 2];
-  }
-
-  function stopPulseScheduler() {
-    if (pulseSched.timer !== null) {
-      clearInterval(pulseSched.timer);
-      pulseSched.timer = null;
-    }
-  }
-
-  function pulseSchedulerNeeded() {
-    if (!ctx || ctx.state !== 'running') return false;
-    if (!(state.power || demoTimer !== null)) return false;
-    return state.preset === 'v8' || state.preset === 'harley';
-  }
-
-  function syncPulseScheduler() {
-    if (pulseSchedulerNeeded()) {
-      if (pulseSched.timer === null) {
-        pulseSched.nextTime = ctx.currentTime + 0.04;
-        pulseSched.idx = 0;
-        pulseSched.timer = setInterval(pulseTick, PULSE_TICK_MS);
+    if (es.active && es.key === state.preset) return;       // already running / activating this engine
+    if (es.blocked) return;                                  // Engine_Sim unavailable/unrecoverable this session
+    if (es.active) deactivateEngineSim();
+    const cfg = ES_PRESETS[state.preset];
+    es.active = true; es.key = state.preset; es.ready = false;
+    es.hist = []; es.dvSm = 0; es.simSlopeSm = 0; es.prevSim = 0; es.thrSm = 0; es.brkSm = 0; es.errI = 0;
+    es.gearCmd = 1; es.rpm = 0; es.simSpeed = 0; es.gear = 1; es.gearCount = cfg.gearRatios.length;
+    es.load = 0; es.overrun = 0; es.phase = ''; es.shifting = false; es.worklet = false; es.coasting = false;
+    const token = ++es.token;
+    loadEngineSim().then(mod => {
+      if (token !== es.token) return;                       // preset/power changed while the module loaded
+      if (!mod || typeof mod.EngineSim !== 'function') {
+        es.error = es.error || 'engine-sim-missing';
+        es.active = false; es.key = null; es.ready = false; es.blocked = true;
+        return;
       }
-    } else {
-      stopPulseScheduler();
+      createEngineSim(cfg, mod, token).catch(e => {
+        es.error = String((e && e.message) || e);
+        es.blocked = true;
+        console.warn('[OBD2] Engine_Sim init error', e);
+        deactivateEngineSim();
+      });
+    });
+  }
+
+  async function createEngineSim(cfg, mod, token) {
+    if (!ctx || token !== es.token) return;
+    let sim;
+    try {
+      sim = new mod.EngineSim(ctx, {
+        engine: cfg.engineId,
+        vehicle: cfg.vehicleId,
+        volume: 1.0,
+        gearing: 'stock',                                     // use our virtual ratio table verbatim
+        driveline: { clutchTorqueCapacity: cfg.clutchCapacity },
+        destination: esIn
+      });
+      sim.setVehicleProfile(Object.assign({}, cfg.vehicle, {
+        label: cfg.label,
+        gearRatios: cfg.gearRatios.slice(),
+        gearTeeth: cfg.gearTeeth.slice()
+      }));
+      sim.setParam('engine.peakTorque', cfg.peakTorque);      // torque-only calibration (sound data untouched)
+      if (cfg.peakTorqueRpm) sim.setParam('engine.peakTorqueRpm', cfg.peakTorqueRpm);
+      sim.setAutoShift(false);                                // the OBD virtual gearbox owns the shifts
+    } catch (e) {
+      es.error = String((e && e.message) || e);
+      es.blocked = true;
+      console.warn('[OBD2] Engine_Sim setup failed — V8/V-Twin silent', e);
+      deactivateEngineSim();
+      return;
     }
-  }
-
-  function pulseTick() {
-    if (!ctx || ctx.state !== 'running') return;
-    if (!(state.power || demoTimer !== null)) { stopPulseScheduler(); return; }
-    const preset = state.preset;
-    if (preset !== 'v8' && preset !== 'harley') { stopPulseScheduler(); return; }
-    if (typeof document !== 'undefined' && document.hidden) return;   // background guard: no runaway backlog
-    const now = ctx.currentTime;
-    if (pulseSched.nextTime < now) pulseSched.nextTime = now + 0.02;  // throttled tab: resync instead of bursting
-    const horizon = now + PULSE_LOOKAHEAD;
-    let guard = 0;
-    while (pulseSched.nextTime < horizon && guard < 64) {
-      const t = pulseSched.nextTime;
-      const spd = state.speed;
-      if (preset === 'v8') scheduleV8Pulse(t, pulseSched.idx, spd);
-      else scheduleHarleyPulse(t, pulseSched.idx, spd);
-      pulseSched.nextTime = t + nextPulseGap(preset, pulseSched.idx, spd);
-      pulseSched.idx = (pulseSched.idx + 1) % 16;
-      guard += 1;
+    es.sim = sim;
+    es.lastMs = performance.now();
+    if (es.timer === null) es.timer = setInterval(esTick, ES_TICK_MS);
+    try {
+      await sim.start();                                      // resumes ctx (if needed) + loads combustion-worklet
+    } catch (e) {
+      es.error = String((e && e.message) || e);
+      es.blocked = true;
+      console.warn('[OBD2] Engine_Sim start failed', e);
+      deactivateEngineSim();
+      return;
     }
+    if (token !== es.token) { try { sim.dispose(); } catch (_) {} return; }
+    es.ready = true;
+    es.lastMs = performance.now();
+    try {
+      const n = ctx.currentTime;
+      esIn.gain.cancelScheduledValues(n);
+      esIn.gain.setValueAtTime(cfg.busTrim * (1 + cfg.idleLift), n);
+      esBus.gain.cancelScheduledValues(n);
+      esBus.gain.setValueAtTime(0, n);
+      esBus.gain.linearRampToValueAtTime(1, n + 0.05);
+    } catch (_) {}
   }
 
-  function scheduleV8Pulse(t, idx, spd) {
-    const u = clamp(spd / V8_MAX_SPEED, 0, 1);
-    const [amp, pScale] = V8_FIRE[idx % 8];
-    const coast = v8Live.coast;
-    const resHz = lerp(88, 158, u);                    // 85–160 Hz exhaust resonance
-    const base = resHz * pScale;
-    const interval = 15 / v8RpmAt(spd);
-    // pulse length follows the firing interval so the pulse overlap (and RMS) stays even across the rpm range
-    const dur = clamp(interval * 1.35, 0.007, 0.11);
-    const peak = 0.30 * amp * (coast ? 0.82 : 1.0);   // scaled so overlapping pulses stay inside the soft-clip knee
+  /* 50 Hz controller: OBD speed → virtual gear + virtual throttle/brake → EngineSim.update(dt). */
+  function esTick() {
+    const sim = es.sim;
+    if (!sim || !ctx) return;
+    if (!(state.power || demoTimer !== null) || (state.preset !== 'v8' && state.preset !== 'harley')) {
+      deactivateEngineSim();
+      return;
+    }
+    if (!es.ready) return;
+    if (ctx.state !== 'running') { tryResume(); return; }
+    const nowMs = performance.now();
+    let dt = (nowMs - es.lastMs) / 1000;
+    es.lastMs = nowMs;
+    if (!(dt > 0)) return;
+    if (dt > 0.1) dt = 0.1;
+    const cfg = ES_PRESETS[es.key];
+    if (!cfg) return;
 
-    // low-frequency firing thump (pitch drops inside each pulse)
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(base * 1.24, t);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.72, t + dur * 0.62);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peak, t + Math.min(0.004, dur * 0.25));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(g); g.connect(v8.oscBus);
-    osc.start(t); osc.stop(t + dur + 0.02);
+    const target = state.speed;                             // OBD / demo speed (km/h) — the only input
 
-    // exhaust-bark noise spike through the 85–160 Hz resonance bandpass (kept inside the next pulse gap)
-    const nd = Math.min(dur * 0.8, interval * 0.92);
-    const ng = v8.noiseGain.gain;
-    ng.setValueAtTime(0.0001, t);
-    ng.linearRampToValueAtTime(peak * 0.9, t + 0.005);
-    ng.exponentialRampToValueAtTime(0.0001, t + nd);
-  }
+    // per-engine output trim + gentle low-speed idle lift (vol 0.7 calibration)
+    if (esIn) {
+      const trim = cfg.busTrim * (1 + cfg.idleLift * (1 - smooth(0, 18, target)));
+      esIn.gain.setTargetAtTime(trim, ctx.currentTime, 0.12);
+    }
 
-  function scheduleHarleyPulse(t, idx, spd) {
-    const u = clamp(spd / HARLEY_MAX_SPEED, 0, 1);
-    const [amp, pScale] = HARLEY_PULSE[idx % 2];       // front cylinder (heavy) → rear (lighter, darker)
-    const cycle = 120 / harleyRpmAt(spd);
-    const gap = cycle * HARLEY_GAP[idx % 2];
-    const bodyHz = lerp(82, 128, u) * pScale;          // low body
-    const atkHz = lerp(195, 420, u) * pScale;          // bright exhaust attack (180–450 Hz)
+    // speed slope over the last 0.3 s (robust to 40 ms demo steps & slow OBD PID updates)
+    const tSec = nowMs / 1000;
+    es.hist.push([tSec, target]);
+    while (es.hist.length > 1 && tSec - es.hist[0][0] > 0.30) es.hist.shift();
+    const span = Math.max(0.05, tSec - es.hist[0][0]);
+    const dvRaw = (target - es.hist[0][1]) / span;          // km/h per second
+    es.dvSm += (dvRaw - es.dvSm) * Math.min(1, dt / 0.18);
 
-    // 1) slow, heavy body thump — its length follows the firing gap so overlap and level stay even
-    const bodyDur = clamp(gap * 1.45, 0.022, 0.13);
-    const o1 = ctx.createOscillator(); o1.type = 'triangle';
-    o1.frequency.setValueAtTime(bodyHz * 1.22, t);
-    o1.frequency.exponentialRampToValueAtTime(bodyHz * 0.70, t + bodyDur * 0.72);
-    const g1 = ctx.createGain();
-    g1.gain.setValueAtTime(0.0001, t);
-    g1.gain.linearRampToValueAtTime(0.30 * amp, t + Math.min(0.006, bodyDur * 0.3));
-    g1.gain.exponentialRampToValueAtTime(0.0001, t + bodyDur);
-    o1.connect(g1); g1.connect(harley.oscBus);
-    o1.start(t); o1.stop(t + bodyDur + 0.02);
+    // virtual automatic gearbox from speed, ±3 km/h hysteresis (re-evaluated every tick so a
+    // sudden OBD speed jump lands directly in the right gear)
+    let wantGear = es.gearCmd;
+    while (wantGear < es.gearCount && target >= cfg.up[wantGear - 1]) wantGear++;
+    while (wantGear > 1 && target < cfg.up[wantGear - 2] - ES_GEAR_HYST) wantGear--;
+    es.gearCmd = wantGear;
 
-    // 2) bright exhaust attack — grows with speed
-    const atkAmt = 0.16 + 0.42 * smooth(0, 0.55, u);
-    const atkDur = Math.min(0.05, gap * 0.95);
-    const o2 = ctx.createOscillator(); o2.type = 'sawtooth';
-    o2.frequency.setValueAtTime(atkHz * 1.15, t);
-    o2.frequency.exponentialRampToValueAtTime(atkHz * 0.62, t + atkDur * 0.8);
-    const g2 = ctx.createGain();
-    g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.linearRampToValueAtTime(0.30 * amp * atkAmt, t + Math.min(0.003, atkDur * 0.25));
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + atkDur);
-    o2.connect(g2); g2.connect(harley.atkBus);
-    o2.start(t); o2.stop(t + atkDur + 0.02);
+    let st = sim.getState();
+    if (!st.shifting && st.gear !== es.gearCmd) {
+      try { sim.setGear(es.gearCmd); } catch (_) {}         // Engine_Sim's real cut→open→sync→engage→lash shift
+    }
 
-    // 3) exhaust noise spike through the bright attack bandpass
-    const nd = Math.min(0.055 + 0.025 * u, gap * 0.9);
-    const ng = harley.noiseGain.gain;
-    ng.setValueAtTime(0.0001, t);
-    ng.linearRampToValueAtTime(0.30 * amp * atkAmt * 0.95, t + Math.min(0.004, nd * 0.3));
-    ng.exponentialRampToValueAtTime(0.0001, t + nd);
+    st = sim.getState();
+    const simKmh = st.speedKmh;
+    const err = target - simKmh;
+    const simSlope = (simKmh - es.prevSim) / dt;
+    es.prevSim = simKmh;
+    es.simSlopeSm += (simSlope - es.simSlopeSm) * Math.min(1, dt / 0.12);
+
+    // virtual throttle = speed gradient + proportional/derivative speed servo
+    const accel = es.dvSm > 1.5;
+    const decel = es.dvSm < -1.0;
+    let thr = 0, brk = 0;
+    if (accel) {
+      const base = lerp(cfg.accelLo, cfg.accelHi, clamp(es.dvSm / cfg.dvRef, 0, 1));
+      thr = clamp(base + cfg.kp * err + cfg.kd * (es.dvSm - es.simSlopeSm) + cfg.ki * es.errI, 0, cfg.accelHi);
+    } else if (!decel) {
+      thr = clamp(cfg.cruiseBase + cfg.kp * err + cfg.kd * (es.dvSm - es.simSlopeSm) + cfg.ki * es.errI, 0, cfg.cruiseCap);
+    }
+    if (decel) {
+      const aMax = (cfg.vehicle.brakeForce / cfg.vehicle.mass) + 0.3;
+      const ff = clamp((-es.dvSm / 3.6) / aMax, 0, 1);
+      brk = clamp(ff + cfg.kpBrk * (-err) + cfg.kd * (es.simSlopeSm - es.dvSm) * 0.02, 0, 1);
+    } else if (err < -cfg.brakeErr) {
+      brk = clamp(cfg.kpBrk * (-err - cfg.brakeErr), 0, 1);
+    }
+    if (target < 0.15 && simKmh < 0.8) { thr = 0; brk = 1; }  // held at rest in 1st → real combustion idle
+    es.errI = clamp(es.errI + err * dt, -30, 30);
+
+    es.thrSm += (thr - es.thrSm) * Math.min(1, dt / cfg.thrTau);
+    es.brkSm += (brk - es.brkSm) * Math.min(1, dt / 0.06);
+
+    try {
+      sim.setThrottle(es.thrSm);
+      sim.setBrake(es.brkSm);
+      sim.update(dt);
+    } catch (e) {
+      es.error = String((e && e.message) || e);
+      es.blocked = true;
+      console.warn('[OBD2] Engine_Sim update failed — stopping V8/V-Twin engine sim', e);
+      deactivateEngineSim();
+      return;
+    }
+
+    st = sim.getState();
+    es.rpm = st.rpm; es.simSpeed = st.speedKmh; es.gear = st.gear;
+    es.throttle = es.thrSm; es.brake = es.brkSm;
+    es.phase = st.shiftPhase || ''; es.shifting = !!st.shifting;
+    es.load = st.load; es.overrun = st.overrun;
+    es.worklet = !!sim.combustion;
+    es.coasting = decel && es.thrSm < 0.05;
   }
 
   function ensureAudio() {
@@ -708,12 +723,19 @@
     master.connect(limiter);
     limiter.connect(ctx.destination);
 
-    noiseBuf = createNoiseBuffer(1.5);
+    // v2.14.0: Engine_Sim (04 Muscle V8 / 05 Harley V-Twin) feeds the same master + limiter bus
+    // directly (its tone stack + 36 Hz infra guard already shape the low end; bypass our 72 Hz HPF).
+    // esIn = per-engine trim/idle lift · esBus = on/off mute gate.
+    esBus = ctx.createGain();
+    esBus.gain.value = 0;
+    esBus.connect(master);
+    esIn = ctx.createGain();
+    esIn.gain.value = 1;
+    esIn.connect(esBus);
+
     buildAvas();
     buildBloom();
     buildIconic();
-    buildV8();
-    buildHarley();
     kickAudio();
   }
 
@@ -745,6 +767,9 @@
 
     const active = state.power || demoTimer !== null;
 
+    // v2.14.0: start / stop / swap the Engine_Sim engine with the active state & preset
+    syncEngineSim(active);
+
     if (active) {
       // v2.12.1: keep the context running while powered — even at 0 km/h or in a fade-out zone
       // the silence comes only from the gain stages (0), never from ctx.suspend().
@@ -763,8 +788,6 @@
     avas.bus.gain.setTargetAtTime(state.preset === 'avas' ? 1 : 0, now, 0.12);
     bloom.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
     iconic.bus.gain.setTargetAtTime(state.preset === 'iconic' ? 1 : 0, now, 0.12);
-    v8.bus.gain.setTargetAtTime(state.preset === 'v8' ? 1 : 0, now, 0.12);
-    harley.bus.gain.setTargetAtTime(state.preset === 'harley' ? 1 : 0, now, 0.12);
 
     // 01 Electric Glide — Exact original NOCAN Taycan (58Hz Shepard + bodySub + 5th body)
     // Scaled cleanly inside the selected mode (60 or 100 km/h) + inverse wobble curve
@@ -869,43 +892,6 @@
       v.g.gain.setTargetAtTime(v.a * icStEnv, now, SMOOTH);
     });
 
-    // 04 Muscle V8 — crossplane V8 pulse engine (pulse timing lives in pulseTick / scheduleV8Pulse)
-    const v8U = clamp(spd / V8_MAX_SPEED, 0, 1);
-    const v8T = performance.now() / 1000;
-    if (state.preset === 'v8') {
-      if (spd < V8_COAST.lo || spd > V8_COAST.hi) {
-        v8Live.coast = false; v8Live.stableRef = 0; v8Live.stableSince = null;
-      } else if (!v8Live.coast) {
-        if (v8Live.stableSince === null) { v8Live.stableRef = spd; v8Live.stableSince = v8T; }
-        if (Math.abs(spd - v8Live.stableRef) <= V8_COAST.band) {
-          if (v8T - v8Live.stableSince >= V8_COAST.hold) v8Live.coast = true;   // 50–80 km/h steady → coasting texture
-        } else { v8Live.stableRef = spd; v8Live.stableSince = v8T; }
-      } else if (Math.abs(spd - v8Live.stableRef) > V8_COAST.band + 1) {
-        v8Live.coast = false; v8Live.stableRef = spd; v8Live.stableSince = v8T;
-      }
-    } else {
-      v8Live.coast = false; v8Live.stableRef = 0; v8Live.stableSince = null;
-    }
-    const v8ResHz = lerp(88, 158, v8U);                 // 85–160 Hz exhaust resonance, rises with speed
-    const v8IdleLift = 1 + 0.9 * (1 - smooth(0, 30, spd));   // keeps the 0 km/h idle burble audible (≈ −31 dBFS)
-    v8.out.gain.setTargetAtTime(V8_OUT * v8IdleLift * (0.55 + 0.45 * smooth(2, 38, spd)) * (v8Live.coast ? V8_COAST.gain : 1), now, 0.25);
-    v8.lp.frequency.setTargetAtTime(lerp(720, 1500, v8U) * (v8Live.coast ? V8_COAST.lp : 1), now, 0.18);
-    v8.post.frequency.setTargetAtTime(lerp(1300, 2400, v8U) * (v8Live.coast ? 0.7 : 1), now, 0.2);
-    v8.resBP.frequency.setTargetAtTime(v8ResHz, now, 0.12);
-    v8.noiseBP.frequency.setTargetAtTime(v8ResHz, now, 0.12);
-    v8.resGain.gain.setTargetAtTime(v8Live.coast ? 0.82 : 1.0, now, 0.25);
-
-    // 05 Harley V-Twin — 45° V-twin potato engine (pulse timing lives in pulseTick / scheduleHarleyPulse)
-    const hU = clamp(spd / HARLEY_MAX_SPEED, 0, 1);
-    const hIdleLift = 1 + 0.65 * (1 - smooth(0, 28, spd));   // audible slow idle potato at 0 km/h (≈ −31 dBFS)
-    harley.out.gain.setTargetAtTime(HARLEY_OUT * hIdleLift * (0.58 + 0.42 * smooth(2, 32, spd)), now, 0.25);
-    harley.lp.frequency.setTargetAtTime(lerp(820, 2100, hU), now, 0.18);
-    harley.atkBP.frequency.setTargetAtTime(lerp(195, 430, hU), now, 0.12);   // 180–450 Hz bright attack
-    harley.noiseBP.frequency.setTargetAtTime(lerp(210, 440, hU), now, 0.12);
-    harley.atkGain.gain.setTargetAtTime(0.35 + 0.55 * hU, now, 0.2);
-
-    // keep the pulse lookahead timer in sync with power / preset / ctx.state
-    syncPulseScheduler();
   }
 
   function setSpeed(speedKmh) {
@@ -942,7 +928,6 @@
     if (!PRESETS.includes(p)) return;
     state.preset = p;
     savePref('preset', p);
-    pulseSched.idx = 0;                           // restart the firing pattern on the new engine
     apply(true);
     emit();
   }
@@ -1018,16 +1003,34 @@
   }
 
   function getState() {
+    const esOn = !!(es.active && es.ready && es.sim);
     return {
       power: state.power,
       preset: state.preset,
       volume: state.volume,
       fadeSpeed: state.fadeSpeed,
       speed: Math.round(state.speed),
-      rpm: Math.round(state.rpm),
+      rpm: Math.round(esOn ? es.rpm : state.rpm),
       cruise: bloomLive.cruise,
       chord: bloomLive.chord,
-      v8Coast: v8Live.coast
+      v8Coast: esOn ? es.coasting : false,
+      // v2.14.0 Engine_Sim virtual drivetrain telemetry (diagnostics / verification)
+      gear: esOn ? es.gear : 0,
+      gearCount: esOn ? es.gearCount : 0,
+      esActive: !!es.active,
+      esReady: !!es.ready,
+      esEngine: esOn ? es.key : null,
+      esRpm: esOn ? Math.round(es.rpm) : 0,
+      esSimSpeed: esOn ? Math.round(es.simSpeed * 10) / 10 : 0,
+      esThrottle: esOn ? Math.round(es.throttle * 1000) / 1000 : 0,
+      esBrake: esOn ? Math.round(es.brake * 100) / 100 : 0,
+      esLoad: esOn ? Math.round(es.load * 100) / 100 : 0,
+      esOverrun: esOn ? Math.round(es.overrun * 100) / 100 : 0,
+      esPhase: esOn ? es.phase : '',
+      esShifting: esOn ? es.shifting : false,
+      esCoasting: esOn ? es.coasting : false,
+      esWorklet: esOn ? es.worklet : false,
+      esError: es.error || null
     };
   }
 
@@ -1038,6 +1041,7 @@
 
   global.addEventListener('pagehide', () => {
     stopDemo();
+    deactivateEngineSim();
     suspendAudio();
   });
 
@@ -1046,7 +1050,7 @@
    */
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && state.power) { tryResume(); syncPulseScheduler(); }
+      if (!document.hidden && state.power) { tryResume(); es.lastMs = performance.now(); }
     });
   }
 
@@ -1058,4 +1062,7 @@
     runDemo, stopDemo,
     DEMO_DURATION
   };
+
+  // Warm the vendored Engine_Sim ES module in the background (fetch only — audio starts on demand).
+  if (typeof document !== 'undefined') { try { loadEngineSim(); } catch (_) {} }
 })(window);
