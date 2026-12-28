@@ -1,13 +1,17 @@
-/* OBD2 Virtual Drive Sound Engine — v2.11.0 (4-Preset Order + Bloom Chords Adaptive Pad)
+/* OBD2 Virtual Drive Sound Engine — v2.12.1 (4-Preset Order + Bloom Chords Adaptive Pad)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Bloom Chords: D minor adaptive chord glide pad (6-voice dual-detune + counter-pitch sub
- *    + air shimmer; 20 km/h chord zones; ±7 km/h / 4.5 s foot-hold cruise → Fmaj7 ↔ B♭maj7 every 5 s)
+ *    + air shimmer; 20 km/h chord zones; ±7 km/h / 4.5 s foot-hold cruise → 4 upward-only open Fmaj
+ *    voicings every 5 s, soft gain fade at the loop reset — no falling glide)
  * 03 BMW i7 Iconic: 100% pure Web Audio speed-linked synth (Sub + Dm9/Fmaj7 pad + rising streaks)
  *    4 user-tuned marks linearly interpolated over normalized speed (0.10 / 0.50 / 0.85 / 1.00)
  *    → 1600Hz LP → soft tanh waveshaper → out (no recording file)
  * 04 Turbo Air: silent cruise + random 3-voice RPM-drop air releases (JDM Stu-tu-tu-tu included)
  * 2-mode full scaling (City 60 / Highway 100) + clean AudioContext.suspend() release.
+ * v2.12.1: while powered ON the AudioContext is never suspended (silence at 0 km/h is gain 0 only),
+ *          because mobile browsers block a non-gesture ctx.resume() after ctx.suspend(). Suspend only
+ *          on explicit power OFF (!state.power && !demoTimer) or pagehide.
  */
 (function (global) {
   'use strict';
@@ -82,7 +86,8 @@
    * + 2 counter-pitch sub basses (55.0 / 82.4 Hz sink with speed) + D5/A5 air shimmer
    * → 2400 Hz lowpass → dry + 4-tap stereo delay tail → out.
    * Main chord follows 20 km/h zones; holding speed within ±7 km/h for 4.5 s enters cruise mode
-   * (Fmaj7 ↔ B♭maj7 every 5 s at 0.84x), leaving on +8 / −10 km/h from the cruise anchor.
+   * (4 upward-only open Fmaj voicings, one every 5 s at 0.84x — every voice stays level or rises,
+   * loop reset is a soft gain fade instead of a falling glide), leaving on +8 / −10 km/h from the cruise anchor.
    */
   const BLOOM_DETUNE = 0.0022;
   const BLOOM_PANS = [-0.75, 0.75, -0.45, 0.45, -0.25, 0.25];
@@ -91,8 +96,10 @@
     open:    [50, 57, 62, 69, 62, 69],             // D3 A3 D4 A4 D4 A4  · 0~20 km/h
     dm9:     [50, 57, 64, 65, 72, 74],             // D3 A3 E4 F4 C5 D5  · 20~60 km/h
     dm9open: [50, 57, 64, 65, 72, 76],             // D3 A3 E4 F4 C5 E5  · 60~80 km/h (slightly open tension)
-    fmaj7:   [53, 57, 60, 64, 67, 72],             // F3 A3 C4 E4 G4 C5  · cruise cycle A
-    bbmaj7:  [58, 62, 65, 69, 72, 77],             // Bb3 D4 F4 A4 C5 F5 · cruise cycle B
+    fmaj7:   [53, 57, 60, 64, 67, 72],             // F3 A3 C4 E4 G4 C5  · cruise 0 (base Fmaj9)
+    fmaj9:   [53, 57, 60, 64, 69, 76],             // F3 A3 C4 E4 A4 E5  · cruise 1 (G4→A4, C5→E5 rise)
+    fmaj9o:  [53, 57, 60, 64, 72, 79],             // F3 A3 C4 E4 C5 G5  · cruise 2 (open 5ths rise)
+    fmaj7t:  [53, 57, 60, 65, 76, 81],             // F3 A3 C4 F4 E5 A5  · cruise 3 (top opens to A5)
     bloom:   [50, 57, 62, 65, 76, 81]              // D3 A3 D4 F4 E5 A5  · 80+ km/h
   };
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -105,13 +112,20 @@
     [[89, 0.22], [173, 0.16], [307, 0.11], [457, 0.07]]                 // right
   ];
   const BLOOM_GLIDE = 0.5;       // portamento time constant (s)
-  const BLOOM_CRUISE = { band: 7, hold: 4.5, step: 5.0, up: 8, down: 10, relax: 0.84 };
+  const BLOOM_CRUISE = { band: 7, hold: 4.5, step: 5.0, up: 8, down: 10, relax: 0.84, fade: 0.6, holdLow: 1.0, back: 3.0 };
+  // v2.12.1 cruise variation: upward-only open voicings — a downward cruise glide felt like the car
+  // was slowing down ("음이 떨어지는 음이면 속도가 떨어지는 느낌"). Steps 0→1→2→3 only open upward
+  // (base → top per voice: 0 / 0 / 0 / +1 / +9 / +9 semitones, never negative). After the top step the pad loops back
+  // with a soft gain fade (down fade / holdLow / back up) while the voices re-tune under −18 dB,
+  // so the reset is a gentle swell, never a falling portamento.
+  const BLOOM_CRUISE_CHORDS = ['fmaj7', 'fmaj9', 'fmaj9o', 'fmaj7t'];
+  const BLOOM_CRUISE_DIP = 0.12;   // deepest gain factor during the loop-reset fade (~−18 dB)
   // Output gain: simulated max RMS −26.4 dBFS (open @20) / bloom @100 −27.9 dBFS @ vol 0.7
   // → sits between Electric Glide (−25.8) and BMW i7 Iconic (−28.5); limiter knee barely touched.
   const BLOOM_OUT = 0.76;
 
   // Live cruise state machine for Bloom Chords
-  const bloomLive = { cruise: false, stableRef: 0, stableSince: null, anchor: 0, cruiseIdx: 0, cruiseSwitchAt: 0, chord: 'open' };
+  const bloomLive = { cruise: false, stableRef: 0, stableSince: null, anchor: 0, cruiseIdx: 0, cruiseSwitchAt: 0, resetAt: 0, chord: 'open' };
 
   const state = {
     power: false,
@@ -178,24 +192,34 @@
     try { ctx.suspend(); } catch (_) {}
   }
 
+  /* v2.12.1: AudioContext is suspended ONLY when the user turned power OFF (and no demo is
+   * running) or on pagehide. Being stopped/silent while state.power === true must never suspend
+   * the context — mobile Chrome rejects a gesture-less ctx.resume(), which killed the sound on
+   * re-acceleration until the user tapped power again.
+   */
   function scheduleSuspend(delayMs) {
     if (!ctx || ctx.state !== 'running' || suspendTimer !== null) return;
+    if (state.power || demoTimer !== null) return;
     suspendTimer = setTimeout(() => {
       suspendTimer = null;
-      if (ctx && ctx.state === 'running' && !demoTimer) {
-        if (!state.power || !presetAudibleAt(state.speed)) {
-          try { ctx.suspend(); } catch (_) {}
-        }
+      if (ctx && ctx.state === 'running' && !state.power && demoTimer === null) {
+        try { ctx.suspend(); } catch (_) {}
       }
     }, delayMs);
+  }
+
+  function tryResume() {
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
+    try {
+      const p = ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (_) {}
   }
 
   function kickAudio() {
     cancelSuspend();
     if (!ctx) return;
-    if (ctx.state !== 'running') {
-      try { ctx.resume(); } catch (_) {}
-    }
+    tryResume();
     try {
       const b = ctx.createBuffer(1, 128, ctx.sampleRate);
       const s = ctx.createBufferSource();
@@ -548,21 +572,16 @@
     const icEnv = spd < 2 ? 0 : iconicEnvelopeAt(spdNorm, icP.smoothStart);
 
     const active = state.power || demoTimer !== null;
-    const speedActive = presetAudibleAt(spd);
-    const shouldRun = active && (demoTimer !== null || speedActive);
 
-    if (shouldRun) {
+    if (active) {
+      // v2.12.1: keep the context running while powered — even at 0 km/h or in a fade-out zone
+      // the silence comes only from the gain stages (0), never from ctx.suspend().
       cancelSuspend();
       silentSince = 0;
-      if (ctx.state === 'suspended') {
-        try { ctx.resume(); } catch (_) {}
-      }
-    } else if (!active) {
+      tryResume();
+    } else {
       silentSince = 0;
       scheduleSuspend(240);
-    } else {
-      if (!silentSince) silentSince = performance.now();
-      if (performance.now() - silentSince >= 1600) scheduleSuspend(200);
     }
 
     const mTarget = active ? state.volume * 0.56 : 0; // benchmark master level (calibrated to the original Future Synth loudness)
@@ -603,7 +622,7 @@
     const bT = performance.now() / 1000;
     if (spd < 2) {
       bloomLive.cruise = false; bloomLive.stableRef = 0; bloomLive.stableSince = null;
-      bloomLive.anchor = 0; bloomLive.cruiseIdx = 0; bloomLive.cruiseSwitchAt = 0;
+      bloomLive.anchor = 0; bloomLive.cruiseIdx = 0; bloomLive.cruiseSwitchAt = 0; bloomLive.resetAt = 0;
     } else if (!bloomLive.cruise) {
       if (bloomLive.stableSince === null) { bloomLive.stableRef = spd; bloomLive.stableSince = bT; }
       if (Math.abs(spd - bloomLive.stableRef) <= BLOOM_CRUISE.band) {
@@ -612,6 +631,7 @@
           bloomLive.anchor = spd;
           bloomLive.cruiseIdx = 0;
           bloomLive.cruiseSwitchAt = bT;
+          bloomLive.resetAt = 0;
         }
       } else {
         bloomLive.stableRef = spd; bloomLive.stableSince = bT;
@@ -619,12 +639,22 @@
     } else if (spd >= bloomLive.anchor + BLOOM_CRUISE.up || spd <= bloomLive.anchor - BLOOM_CRUISE.down) {
       bloomLive.cruise = false;
       bloomLive.stableRef = spd; bloomLive.stableSince = bT;
+      bloomLive.resetAt = 0;
     } else if (bT - bloomLive.cruiseSwitchAt >= BLOOM_CRUISE.step) {
-      bloomLive.cruiseIdx = 1 - bloomLive.cruiseIdx;
       bloomLive.cruiseSwitchAt = bT;
+      if (bloomLive.cruiseIdx < BLOOM_CRUISE_CHORDS.length - 1) {
+        bloomLive.cruiseIdx += 1;              // open upward: next voicing is higher or equal on every voice
+      } else {
+        bloomLive.resetAt = bT;                // top reached: loop reset = gain fade, re-voice at the bottom
+      }
+    }
+    // loop-reset phase: while the pad sits at the bottom of the fade, re-voice from top back to base
+    if (bloomLive.cruise && bloomLive.resetAt && bloomLive.cruiseIdx === BLOOM_CRUISE_CHORDS.length - 1
+        && bT - bloomLive.resetAt >= BLOOM_CRUISE.fade + 0.15) {
+      bloomLive.cruiseIdx = 0;
     }
     let bChord;
-    if (bloomLive.cruise) bChord = bloomLive.cruiseIdx === 0 ? 'fmaj7' : 'bbmaj7';
+    if (bloomLive.cruise) bChord = BLOOM_CRUISE_CHORDS[bloomLive.cruiseIdx];
     else if (spd < 20) bChord = 'open';
     else if (spd < 60) bChord = 'dm9';
     else if (spd < 80) bChord = 'dm9open';
@@ -643,8 +673,26 @@
     //   air shimmer rises only with the bloom (80+ km/h)
     const bBloomAmt = smooth(80, 98, spd);
     bloom.airVoices.forEach(a => a.g.gain.setTargetAtTime(a.amp * bBloomAmt, now, 0.6));
-    //   breathing envelope (fade in 2→14 km/h) × cruise relaxation × calibrated output
-    bloom.out.gain.setTargetAtTime(smooth(2, 14, spd) * (bloomLive.cruise ? BLOOM_CRUISE.relax : 1) * BLOOM_OUT, now, 0.3);
+    //   breathing envelope (fade in 2→14 km/h) × cruise relaxation × loop-reset fade × calibrated output
+    let bResetGain = 1, bTau = 0.3;
+    if (bloomLive.cruise && bloomLive.resetAt) {
+      const rDt = bT - bloomLive.resetAt;
+      const dip = 1 - BLOOM_CRUISE_DIP;
+      const lowEnd = BLOOM_CRUISE.fade + BLOOM_CRUISE.holdLow;
+      if (rDt >= BLOOM_CRUISE.back) {
+        bloomLive.resetAt = 0;
+      } else if (rDt < BLOOM_CRUISE.fade) {
+        bResetGain = 1 - dip * smooth(0, BLOOM_CRUISE.fade, rDt);
+        bTau = 0.12;
+      } else if (rDt < lowEnd) {
+        bResetGain = 1 - dip;
+        bTau = 0.12;
+      } else {
+        bResetGain = 1 - dip * (1 - smooth(lowEnd, BLOOM_CRUISE.back, rDt));
+        bTau = 0.2;
+      }
+    }
+    bloom.out.gain.setTargetAtTime(smooth(2, 14, spd) * (bloomLive.cruise ? BLOOM_CRUISE.relax : 1) * bResetGain * BLOOM_OUT, now, bTau);
 
     // 03 BMW i7 Iconic — pure speed-linked synth (linear interpolation across the 4 tuned marks)
     iconic.out.gain.setTargetAtTime(icEnv * ICONIC_OUT, now, SMOOTH);
@@ -852,6 +900,15 @@
     stopDemo();
     suspendAudio();
   });
+
+  /* If the OS/browser suspended the context while the tab was hidden, quietly resume on return
+   * (only while powered; a real user gesture usually accompanies this and satisfies autoplay).
+   */
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.power) tryResume();
+    });
+  }
 
   global.VirtualDriveSound = {
     getState, onChange,
