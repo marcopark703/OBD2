@@ -816,6 +816,166 @@ body.is-connected .bottom-controls{
   background:#121A2B;color:#EAF3FF;font-size:13px;font-weight:700;cursor:pointer;
 }
 .vs-demo-btn:disabled{opacity:.65}
+
+/* ── 헤더 경고 아이콘 & 전체 스캔(DTC) 모달 (v2.12.0) ── */
+.header-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.warn-btn{
+  position:relative;width:28px;height:28px;padding:0;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;flex:none;
+  background:transparent;border:1px solid transparent;color:#5d6c67;cursor:pointer;
+  transition:color .25s ease, background .25s ease, border-color .25s ease, box-shadow .25s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.warn-btn svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.warn-btn:hover,.warn-btn:focus-visible{background:var(--card-bg);border-color:var(--panel-border);color:var(--text-primary);outline:none}
+.warn-btn[data-state="warn"]{
+  color:var(--amber);background:rgba(245,158,11,.11);border-color:rgba(245,158,11,.38);
+  box-shadow:0 0 10px var(--amber-glow);
+}
+.warn-btn[data-state="danger"]{
+  color:var(--red);background:rgba(255,59,71,.12);border-color:rgba(255,59,71,.5);
+  box-shadow:0 0 12px var(--red-glow);animation:border-pulse 1.4s infinite;
+}
+.warn-btn[data-state="warn"]:hover,.warn-btn[data-state="warn"]:focus-visible{color:var(--amber);border-color:rgba(245,158,11,.6)}
+.warn-btn[data-state="danger"]:hover,.warn-btn[data-state="danger"]:focus-visible{color:var(--red);border-color:rgba(255,59,71,.7)}
+
+.dtc-backdrop{
+  position:fixed;inset:0;z-index:950;display:none;align-items:flex-end;justify-content:center;
+  background:rgba(0,0,0,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  opacity:0;transition:opacity .2s ease;
+}
+.dtc-backdrop.open{display:flex;opacity:1}
+.dtc-sheet{
+  width:100%;max-width:520px;max-height:90dvh;
+  background:#121716;border:1px solid #23312c;border-bottom:0;border-radius:20px 20px 0 0;
+  display:flex;flex-direction:column;overflow:hidden;
+  box-shadow:0 -8px 34px rgba(0,0,0,.8);
+  transform:translateY(14px);transition:transform .2s ease;
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+.dtc-backdrop.open .dtc-sheet{transform:translateY(0)}
+@media (min-width:600px){
+  .dtc-backdrop{align-items:center;padding:20px}
+  .dtc-sheet{border-radius:20px;border-bottom:1px solid #23312c;max-height:86dvh;padding-bottom:0}
+}
+.dtc-head{
+  flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:13px 14px 10px 16px;border-bottom:1px solid #1c2724;
+}
+.dtc-head-left{display:flex;align-items:center;gap:9px;min-width:0}
+.dtc-head-icon{
+  width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;
+  background:#151d1b;border:1px solid #263330;color:var(--text-secondary);
+  transition:color .25s ease, background .25s ease, border-color .25s ease;
+}
+.dtc-head-icon svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dtc-sheet[data-level="warn"] .dtc-head-icon{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.35);color:var(--amber)}
+.dtc-sheet[data-level="danger"] .dtc-head-icon{background:rgba(255,59,71,.12);border-color:rgba(255,59,71,.42);color:var(--red)}
+.dtc-head-text{min-width:0}
+.dtc-title{font-size:13.5px;font-weight:850;color:var(--text-primary);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dtc-sub{font-size:10px;font-weight:650;color:var(--text-secondary);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dtc-body{
+  flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:12px 16px 14px;display:flex;flex-direction:column;gap:12px;
+}
+.dtc-notice{
+  font-size:11px;line-height:1.55;color:#a9b8b3;background:#0d1312;
+  border:1px solid #1d2926;border-radius:10px;padding:9px 11px;
+}
+.dtc-section{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dtc-sec-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:10.5px;font-weight:750;letter-spacing:.4px;color:var(--text-secondary)}
+.dtc-sec-sub{font-size:9.5px;font-weight:600;color:#5f6e69;letter-spacing:0}
+.dtc-sensor-box{border:1px solid #1d2926;background:#0d1312;border-radius:12px;padding:9px 11px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.dtc-sensor-empty{font-size:11.5px;color:#b7c6c1;font-weight:650;line-height:1.4}
+.dtc-sensor-sub{display:block;margin-top:3px;font-size:10px;font-weight:600;color:#5f6e69}
+.dtc-alert{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;flex-wrap:wrap;min-width:0}
+.dtc-alert-dot{width:7px;height:7px;border-radius:50%;flex:none}
+.dtc-alert.warn .dtc-alert-dot{background:var(--amber);box-shadow:0 0 7px var(--amber-glow)}
+.dtc-alert.danger .dtc-alert-dot{background:var(--red);box-shadow:0 0 7px var(--red-glow)}
+.dtc-alert.warn b{color:var(--amber)}
+.dtc-alert.danger b{color:var(--red)}
+.dtc-alert small{color:var(--text-secondary);font-size:10.5px;font-weight:600;margin-left:auto;white-space:nowrap}
+.dtc-scan-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dtc-scan-btn{
+  appearance:none;border:0;border-radius:10px;padding:10px 16px;font-size:12.5px;font-weight:850;
+  background:var(--mint);color:#04150f;box-shadow:0 2px 10px var(--mint-glow);cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  transition:background .18s ease, transform .12s ease, opacity .18s ease;
+}
+.dtc-scan-btn:hover:not(:disabled){background:#1affaa}
+.dtc-scan-btn:active:not(:disabled){transform:scale(.98)}
+.dtc-scan-btn:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+.dtc-scan-time{font-size:10.5px;color:var(--text-secondary);font-weight:650;font-variant-numeric:tabular-nums}
+.dtc-scan-hint{font-size:10px;line-height:1.45;color:#66756f;font-weight:600}
+.dtc-result{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dtc-placeholder{font-size:11px;line-height:1.55;color:#66756f;background:#0d1312;border:1px dashed #1d2926;border-radius:10px;padding:10px 11px}
+.dtc-error{font-size:11.5px;font-weight:700;line-height:1.5;color:#ff9aa1;background:rgba(255,59,71,.08);border:1px solid rgba(255,59,71,.3);border-radius:10px;padding:9px 11px}
+.dtc-badge-demo{
+  align-self:flex-start;display:inline-flex;align-items:center;gap:5px;
+  font-size:10px;font-weight:800;letter-spacing:.2px;padding:4px 9px;border-radius:99px;
+  color:var(--amber);background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.36);
+}
+.dtc-scan-stamp{font-size:10px;font-weight:600;color:#66756f;font-variant-numeric:tabular-nums}
+.dtc-ok{
+  font-size:12.5px;font-weight:800;line-height:1.45;color:var(--mint);
+  background:rgba(0,230,153,.08);border:1px solid rgba(0,230,153,.26);border-radius:12px;padding:11px 12px;
+}
+.dtc-result-head{font-size:11px;font-weight:750;color:#b7c6c1}
+.dtc-result-head span{color:var(--text-secondary);font-weight:600;font-size:10.5px}
+.dtc-code-card{
+  border:1px solid #1d2926;background:#0d1312;border-radius:12px;padding:10px 12px;
+  display:flex;flex-direction:column;gap:5px;min-width:0;
+}
+.dtc-code-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dtc-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:15px;font-weight:800;letter-spacing:.5px;color:var(--text-primary)}
+.dtc-chip{
+  font-size:9.5px;font-weight:750;padding:2px 7px;border-radius:99px;white-space:nowrap;
+  border:1px solid #263330;color:var(--text-secondary);background:#121a18;
+}
+.dtc-chip.stored{color:#ff9aa1;border-color:rgba(255,59,71,.4);background:rgba(255,59,71,.1)}
+.dtc-chip.pending{color:#fcd34d;border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.1)}
+.dtc-chip.permanent{color:#c4b5fd;border-color:rgba(167,139,250,.45);background:rgba(167,139,250,.1)}
+.dtc-chip.sev-warn{color:var(--mint);border-color:rgba(0,230,153,.32);background:rgba(0,230,153,.08)}
+.dtc-chip.sev-check{color:var(--amber);border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.1)}
+.dtc-chip.sev-stop{color:var(--red);border-color:rgba(255,59,71,.45);background:rgba(255,59,71,.1)}
+.dtc-chip.unknown{color:#93a39e}
+.dtc-code-title{font-size:12.5px;font-weight:750;line-height:1.4;color:var(--text-primary);overflow-wrap:anywhere}
+.dtc-code-causes{font-size:11px;line-height:1.5;color:#93a39e;overflow-wrap:anywhere}
+.dtc-code-causes b{color:var(--text-secondary);font-weight:700}
+.dtc-code-unknown{font-size:11px;line-height:1.5;color:#93a39e;overflow-wrap:anywhere}
+.dtc-links{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.dtc-link{
+  display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;
+  padding:5px 9px;border-radius:8px;border:1px solid #263330;background:#121a18;color:#b7c8c3;text-decoration:none;
+}
+.dtc-link:hover,.dtc-link:focus-visible{color:var(--text-primary);border-color:#344642;outline:none}
+.dtc-readiness{border:1px solid #1d2926;background:#0d1312;border-radius:12px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.dtc-readiness-head{font-size:10.5px;font-weight:750;color:var(--text-secondary);letter-spacing:.3px}
+.dtc-readiness-val{font-size:11.5px;font-weight:700;line-height:1.45;color:var(--text-primary);overflow-wrap:anywhere}
+.dtc-readiness-val.incomplete{color:var(--amber)}
+.dtc-readiness-val.complete{color:var(--mint)}
+.dtc-chips{display:flex;flex-wrap:wrap;gap:4px}
+.dtc-unsupported{font-size:10px;line-height:1.45;color:#66756f;font-weight:600;overflow-wrap:anywhere}
+.dtc-foot{
+  flex:0 0 auto;border-top:1px solid #1c2724;padding:10px 16px 12px;background:#101615;
+  display:flex;flex-direction:column;gap:7px;
+}
+.dtc-copy-btn{
+  width:100%;padding:10px;border-radius:10px;border:1px solid #263330;background:#18221f;color:var(--text-primary);
+  font-size:12px;font-weight:800;cursor:pointer;transition:all .18s ease;
+}
+.dtc-copy-btn:hover{background:#22302c}
+.dtc-copy-btn.copied{border-color:rgba(0,230,153,.45);color:var(--mint)}
+.dtc-note{font-size:9.5px;line-height:1.45;color:#66756f}
+.dtc-fallback{display:none}
+.dtc-fallback.show{display:block}
+.dtc-fallback textarea{
+  width:100%;min-height:105px;max-height:150px;background:#090d0c;border:1px solid #202b28;border-radius:9px;
+  color:#cfdcd7;font-size:10.5px;line-height:1.45;padding:8px;margin-top:7px;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical;
+  user-select:text;-webkit-user-select:text;
+}
+.dtc-fallback-hint{font-size:10px;color:var(--amber);margin-top:4px;font-weight:650}
 </style>
 </head>
 <body>
@@ -831,6 +991,9 @@ body.is-connected .bottom-controls{
       </div>
     </div>
     <div class="header-actions">
+      <button class="warn-btn" id="warnBtn" type="button" data-state="ok" aria-label="차량 경고: 이상 없음 — 전체 스캔 열기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      </button>
       <button class="icon-btn" id="openSettingsBtn" aria-label="Settings">
         <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.44.17-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.09-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.09.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
       </button>
@@ -1004,6 +1167,52 @@ body.is-connected .bottom-controls{
   </div>
 </div>
 
+<!-- 경고 아이콘 · 전체 스캔(DTC) 모달 -->
+<div class="dtc-backdrop" id="dtcModal" role="dialog" aria-modal="true" aria-labelledby="dtcTitle">
+  <div class="dtc-sheet" id="dtcSheet" data-level="ok">
+    <div class="dtc-head">
+      <div class="dtc-head-left">
+        <span class="dtc-head-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        </span>
+        <div class="dtc-head-text">
+          <div class="dtc-title" id="dtcTitle">차량 경고 · 전체 스캔</div>
+          <div class="dtc-sub" id="dtcSub">차량 미연결</div>
+        </div>
+      </div>
+      <button class="icon-btn" id="dtcCloseBtn" type="button" aria-label="닫기">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div class="dtc-body">
+      <p class="dtc-notice">참고용 안내입니다. 스캐너 결과만으로 고장을 단정하지 마시고, 이상이 보이면 이 화면을 캡처하거나 [복사] 버튼으로 내용을 정비업체에 보여 주고 정밀 점검을 받으세요.</p>
+
+      <section class="dtc-section" aria-label="실시간 센서 알림">
+        <div class="dtc-sec-title"><span>실시간 센서 알림</span><span class="dtc-sec-sub">냉각수 · 배터리 · 오일 온도</span></div>
+        <div class="dtc-sensor-box" id="dtcSensorBox"></div>
+      </section>
+
+      <section class="dtc-section" aria-label="전체 스캔">
+        <div class="dtc-sec-title"><span>전체 스캔 (읽기 전용)</span></div>
+        <div class="dtc-scan-row">
+          <button class="dtc-scan-btn" id="dtcScanBtn" type="button">전체 스캔</button>
+          <span class="dtc-scan-time" id="dtcScanTime">스캔 전</span>
+        </div>
+        <div class="dtc-scan-hint" id="dtcScanHint"></div>
+        <div class="dtc-result" id="dtcResult"></div>
+      </section>
+    </div>
+    <div class="dtc-foot">
+      <button class="dtc-copy-btn" id="dtcCopyBtn" type="button">정비업체용 복사</button>
+      <div class="dtc-fallback" id="dtcCopyFallback">
+        <textarea id="dtcCopyText" readonly rows="6" aria-label="복사용 점검 요약 텍스트"></textarea>
+        <div class="dtc-fallback-hint">자동 복사가 안 되면 위 텍스트를 길게 눌러 전체 선택 후 복사하세요.</div>
+      </div>
+      <p class="dtc-note">표준 OBD-II는 엔진·배출가스 전용이며, 워셔액·문 열림·기어 P단 메시지·ABS·에어백·TPMS는 표시되지 않습니다.</p>
+    </div>
+  </div>
+</div>
+
 <script>
 (() => {
 const $ = id => document.getElementById(id);
@@ -1047,6 +1256,7 @@ function publishTelemetry(){
   persistTelemetry(packet);
   if(telemetryChannel) telemetryChannel.postMessage(packet);
   if(window.VirtualDriveSound) window.VirtualDriveSound.setTelemetry(liveRpm, liveLoad, liveBoost, liveSpeed);
+  scheduleWarnRefresh();
 }
 
 function resizeVisualizer(){
@@ -1375,7 +1585,19 @@ function onNotify(e) {
   }
 }
 
-async function raw(cmd, timeout = 1400) {
+// Half-duplex ELM327 lock: every command (poll loop, DTC scan, 45s monitor) goes through
+// one FIFO promise chain so only a single request/response pair is in flight at a time.
+let obdChain = Promise.resolve();
+function enqueueObd(task){
+  const run = obdChain.then(task, task);
+  obdChain = run.then(() => {}, () => {});
+  return run;
+}
+function raw(cmd, timeout = 1400) {
+  return enqueueObd(() => rawImmediate(cmd, timeout));
+}
+
+async function rawImmediate(cmd, timeout = 1400) {
   if (!tx) throw Error("BLE write characteristic unavailable");
   if (pending) throw Error("Previous OBD command still pending");
   return new Promise(async (resolve, reject) => {
@@ -1405,8 +1627,8 @@ async function raw(cmd, timeout = 1400) {
   });
 }
 
-async function cmd(c) {
-  const r = await raw(c);
+async function cmd(c, timeout) {
+  const r = await raw(c, timeout);
   log(">" + c + "  " + r.replace(/[\r\n]/g, " ").trim());
   return r;
 }
@@ -1558,6 +1780,8 @@ async function startBLE() {
     device.addEventListener("gattserverdisconnected", () => {
       connected = false;
       setUIConnectedState('disconnected');
+      stopDtcMonitor();
+      resetDtcVehicleState();
       log("GATT disconnected");
       // Keep the dashboard immersive after an OBD disconnect.
       if (autoRoutine && document.visibilityState === 'visible') enableWakeLock();
@@ -1577,6 +1801,7 @@ async function startBLE() {
     bleConnectionStarting = false;
 
     poll();
+    startDtcMonitor();
   } catch (err) {
     bleConnectionStarting = false;
     log("BLE Err: " + err.message);
@@ -1591,6 +1816,8 @@ function disconnectBLE() {
   connected = false;
   if (device?.gatt?.connected) device.gatt.disconnect();
   setUIConnectedState('disconnected');
+  stopDtcMonitor();
+  resetDtcVehicleState();
   // Keep fullscreen and screen-on mode when the OBD adapter is disconnected.
 }
 
@@ -1603,6 +1830,7 @@ function startDemo() {
   if (connected) disconnectBLE();
   demoActive = true;
   setUIConnectedState('demo');
+  resetDtcVehicleState();
   $('modalDemoBtn').textContent = 'DEMO MODE: ON';
   $('modalDemoBtn').classList.add('is-active');
 
@@ -1666,6 +1894,7 @@ function stopDemo() {
   if (demoTimer) clearInterval(demoTimer);
   demoTimer = null;
   setUIConnectedState('disconnected');
+  resetDtcVehicleState();
   $('modalDemoBtn').textContent = 'DEMO MODE: OFF';
   $('modalDemoBtn').classList.remove('is-active');
 
@@ -1677,6 +1906,772 @@ function stopDemo() {
   updateBattery(null);
   updateEngineLoad(null);
 }
+
+// --- 7.5 경고 아이콘 · 전체 스캔(DTC) · 한글 DTC 사전 (v2.12.0) ---
+const DTC_DICT_URL = './data/dtc-ko.json';
+const DTC_SEVERITY_LABEL = { warn: '서행 가능', check: '빠른 점검', stop: '즉시 정차' };
+const DTC_STATUS_LABEL = { stored: '확정 $03', pending: '보류 $07', permanent: '영구 $0A' };
+const DTC_PREFIX_GUIDE = {
+  P: '파워트레인 계통(엔진·변속기·연료·배출가스) 코드입니다.',
+  C: '섀시 계통(브레이크·조향·현가장치) 코드입니다.',
+  B: '차체 계통(에어백·실내 전장) 코드입니다.',
+  U: '차량 네트워크(CAN 통신) 계통 코드입니다.'
+};
+
+function escDtcHtml(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+// 1) ELM327 응답 파서 (순수 함수) -----------------------------------------
+function normalizeObdLines(raw){
+  return String(raw == null ? '' : raw)
+    .toUpperCase()
+    .replace(/SEARCHING\.\.\.?/g, ' ')
+    .replace(/BUS INIT[^\r\n]*/g, ' ')
+    .split(/[\r\n]+/)
+    .map(l => l.replace(/>/g, ' ').trim())
+    .filter(Boolean)
+    .filter(l => !/^(NO DATA|UNABLE TO CONNECT|CAN ERROR|BUS ERROR|TIMEOUT|STOPPED|ERROR|FB ERROR|LV RESET|ACT ALERT|BUFFER FULL|OUT OF MEMORY|DATA ERROR|RECEIVED DATA ERROR|\?)$/.test(l));
+}
+
+function assembleIsoTp(chunks){
+  const out = [];
+  let expectedLen = null;
+  let iso = false;
+  let collecting = false;
+  for (const bytes of chunks) {
+    if (!bytes.length) continue;
+    const b0 = bytes[0];
+    // ISO-TP first frame: 1L LL [data...]
+    if ((b0 & 0xF0) === 0x10 && bytes.length >= 2 && ((b0 & 0x0F) > 0 || bytes[1] > 0)) {
+      expectedLen = ((b0 & 0x0F) << 8) | bytes[1];
+      out.length = 0;
+      out.push(...bytes.slice(2));
+      iso = true;
+      collecting = true;
+      continue;
+    }
+    // ISO-TP consecutive frame: 2N [data...]
+    if ((b0 & 0xF0) === 0x20 && collecting) {
+      out.push(...bytes.slice(1));
+      continue;
+    }
+    // ISO-TP single frame: 0N [data...]
+    if (b0 >= 0x01 && b0 <= 0x07 && !collecting && out.length === 0) {
+      const n = b0;
+      const next = bytes[1];
+      const obdLike = next === 0x41 || next === 0x43 || next === 0x47 || next === 0x4A || next === 0x7F ||
+                      next === 0x42 || next === 0x44 || next === 0x46 || next === 0x48 || next === 0x49;
+      if (bytes.length >= n + 1 && (obdLike || n === bytes.length - 1)) {
+        out.push(...bytes.slice(1, 1 + n));
+        iso = true;
+        continue;
+      }
+    }
+    out.push(...bytes);
+  }
+  if (expectedLen != null) return { bytes: out.slice(0, expectedLen), iso: true };
+  return { bytes: out, iso };
+}
+
+function parseObdFrames(raw){
+  const lines = normalizeObdLines(raw);
+  const streams = new Map();
+  for (const line of lines) {
+    let text = line;
+    let numbered = false;
+    const idxMatch = text.match(/^(\d+)\s*:\s*(.+)$/);
+    if (idxMatch) { numbered = true; text = idxMatch[2].trim(); }
+    const compact = text.replace(/\s+/g, '');
+    if (!compact || !/^[0-9A-F]+$/.test(compact)) continue;
+    if (compact.length <= 3) continue; // e.g. ELM length line "014"
+    const tokens = text.split(/\s+/).filter(Boolean);
+    let header = '';
+    let dataTokens = tokens;
+    if (tokens.length >= 2 && (/^[0-9A-F]{3}$/.test(tokens[0]) || /^[0-9A-F]{8}$/.test(tokens[0])) &&
+        tokens.slice(1).every(t => /^[0-9A-F]{1,2}$/.test(t))) {
+      header = tokens[0];
+      dataTokens = tokens.slice(1);
+    }
+    const pairs = dataTokens.join('').match(/.{2}/g);
+    if (!pairs) continue;
+    const bytes = pairs.map(p => parseInt(p, 16));
+    const key = header || (numbered ? '__numbered__' : '__plain__');
+    if (!streams.has(key)) streams.set(key, { header, chunks: [] });
+    streams.get(key).chunks.push(bytes);
+  }
+  const frames = [];
+  for (const st of streams.values()) {
+    const res = assembleIsoTp(st.chunks);
+    if (res.bytes.length) frames.push({ header: st.header, bytes: res.bytes, iso: res.iso });
+  }
+  return frames;
+}
+
+function collectServicePayloads(frames, sid){
+  const payloads = [];
+  let negative = false;
+  for (const f of frames) {
+    if (!f.bytes.length) continue;
+    if (f.bytes[0] === sid) payloads.push({ header: f.header, data: f.bytes.slice(1), iso: f.iso });
+    else if (f.bytes[0] === 0x7F) negative = true;
+  }
+  return { payloads, negative };
+}
+
+function parseObd0101(raw){
+  const frames = parseObdFrames(raw);
+  const { payloads, negative } = collectServicePayloads(frames, 0x41);
+  for (const p of payloads) {
+    if (p.data[0] !== 0x01) continue;
+    const d = p.data.slice(1);
+    if (!d.length) continue;
+    const A = d[0];
+    const B = d.length > 1 ? d[1] : null;
+    const C = d.length > 2 ? d[2] : null;
+    const D = d.length > 3 ? d[3] : null;
+    const mil = !!(A & 0x80);
+    const count = A & 0x7F;
+    const continuousIncomplete = [];
+    if (B !== null) {
+      if (!(B & 0x01)) continuousIncomplete.push('실화 모니터');
+      if (!(B & 0x02)) continuousIncomplete.push('연료계통 모니터');
+      if (!(B & 0x04)) continuousIncomplete.push('부품(종합) 모니터');
+    }
+    const nonContinuousIncomplete = [];
+    const NC_NAMES = ['촉매 모니터', '촉매 히터', '증발가스(EVAP)', '2차 공기', 'A/C 냉매', '산소 센서', '산소 센서 히터', 'EGR/VVT'];
+    if (C !== null && D !== null) {
+      for (let i = 0; i < 8; i++) {
+        if (((C >> i) & 1) && !((D >> i) & 1)) nonContinuousIncomplete.push(NC_NAMES[i]);
+      }
+    }
+    return {
+      ok: true, mil, count,
+      readiness: {
+        available: B !== null && C !== null && D !== null,
+        continuousIncomplete,
+        nonContinuousIncomplete,
+        incomplete: [...continuousIncomplete, ...nonContinuousIncomplete]
+      }
+    };
+  }
+  return { ok: false, noData: frames.length === 0, unsupported: negative };
+}
+
+function decodeDtcBytesToCode(hi, lo){
+  const sys = ['P', 'C', 'B', 'U'][(hi >> 6) & 3];
+  const d1 = (hi >> 4) & 3;
+  const d2 = hi & 0x0F;
+  const d3 = (lo >> 4) & 0x0F;
+  const d4 = lo & 0x0F;
+  return sys + d1.toString(16).toUpperCase() + d2.toString(16).toUpperCase() + d3.toString(16).toUpperCase() + d4.toString(16).toUpperCase();
+}
+
+function parseProtocolIsCan(raw){
+  // ATDPN response e.g. "A6" (auto + ISO 15765-4 CAN 11bit/500k) or "6" / "A3".
+  // Protocols 6-9, A, B, C are CAN-based; 1-5 are legacy (J1850 / ISO 9141 / KWP).
+  const lines = String(raw || '').toUpperCase().split(/[\r\n]+/).map(s => s.replace(/>/g, '').trim()).filter(Boolean);
+  for (const line of lines) {
+    const t = line.replace(/\s+/g, '');
+    let p = null;
+    if (/^A[0-9A-C]$/.test(t)) p = t.slice(1);
+    else if (/^[0-9A-C]$/.test(t)) p = t;
+    if (p === null || p === '0') continue;
+    return /^[6-9A-C]$/.test(p);
+  }
+  return null;
+}
+
+function parseDtcService(raw, sidHex, opts){
+  opts = opts || {};
+  const sid = parseInt(sidHex, 16);
+  const frames = parseObdFrames(raw);
+  const { payloads, negative } = collectServicePayloads(frames, sid);
+  const codes = [];
+  const seen = new Set();
+  for (const p of payloads) {
+    let arr = p.data.slice();
+    if (!arr.length) continue;
+    // CAN (ISO 15765-4) replies carry a DTC-count byte after 43/47/4A; legacy protocols do not.
+    let can = (typeof opts.can === 'boolean') ? opts.can : (p.iso ? true : null);
+    if (can === null) {
+      // Protocol unknown: trailing-zero-stripped odd length indicates the CAN count byte.
+      let end = arr.length;
+      while (end > 0 && arr[end - 1] === 0) end--;
+      can = (end % 2 === 1);
+    }
+    if (can) {
+      arr = arr.slice(1); // drop #ofDTC
+      if (arr.length % 2 === 1 && arr[arr.length - 1] === 0) arr = arr.slice(0, -1);
+    } else {
+      // Legacy: 0000 pairs are padding.
+      while (arr.length >= 2 && arr[arr.length - 1] === 0 && arr[arr.length - 2] === 0) arr.splice(-2, 2);
+      if (arr.length % 2 === 1 && arr[arr.length - 1] === 0) arr = arr.slice(0, -1);
+    }
+    for (let i = 0; i + 1 < arr.length; i += 2) {
+      const hi = arr[i], lo = arr[i + 1];
+      if (hi === 0 && lo === 0) continue;
+      const code = decodeDtcBytesToCode(hi, lo);
+      if (!seen.has(code)) { seen.add(code); codes.push(code); }
+    }
+  }
+  return {
+    ok: payloads.length > 0,
+    codes,
+    noData: frames.length === 0 && !negative,
+    unsupported: payloads.length === 0,
+    negative
+  };
+}
+
+function buildScanResult(responses, at, opts){
+  responses = responses || {};
+  opts = opts || {};
+  let can = (typeof opts.can === 'boolean') ? opts.can : null;
+  if (can === null) can = parseProtocolIsCan(responses.rDPN || responses.dpn || '');
+  const m = parseObd0101(responses.r0101 || '');
+  const s03 = parseDtcService(responses.r03 || '', '43', { can });
+  const s07 = parseDtcService(responses.r07 || '', '47', { can });
+  const s0A = parseDtcService(responses.r0A || '', '4A', { can });
+  const all = [];
+  const push = (list, status) => { for (const code of list) all.push({ code, status }); };
+  push(s03.codes, 'stored');
+  push(s07.codes, 'pending');
+  push(s0A.codes, 'permanent');
+  const codes = [];
+  const seen = new Set();
+  for (const c of all) {
+    if (seen.has(c.code)) continue;
+    seen.add(c.code);
+    codes.push(c);
+  }
+  return {
+    at: at || Date.now(),
+    demo: false,
+    mil: m.ok ? m.mil : null,
+    reportedCount: m.ok ? m.count : null,
+    codes,
+    readiness: m.ok ? m.readiness : null,
+    canProtocol: can,
+    unsupported: {
+      summary: !m.ok,
+      stored: !s03.ok,
+      pending: !s07.ok,
+      permanent: !s0A.ok
+    }
+  };
+}
+
+function buildDemoScanResult(at){
+  return {
+    at: at || Date.now(),
+    demo: true,
+    mil: true,
+    reportedCount: 1,
+    codes: [
+      { code: 'P0171', status: 'stored' },
+      { code: 'P0301', status: 'pending' },
+      { code: 'P0420', status: 'permanent' }
+    ],
+    readiness: {
+      available: true,
+      continuousIncomplete: [],
+      nonContinuousIncomplete: ['촉매 모니터'],
+      incomplete: ['촉매 모니터']
+    },
+    unsupported: { summary: false, stored: false, pending: false, permanent: false }
+  };
+}
+
+// 2) 상태 ---------------------------------------------------------------
+const dtcState = {
+  dict: null,
+  dictPromise: null,
+  scan: null,
+  scanInProgress: false,
+  scanSeq: 0,
+  renderSeq: 0,
+  flags: { mil: false, stored: false, pending: false, permanent: false },
+  readiness: null,
+  lastMonitorAt: 0
+};
+let dtcModalOpen = false;
+let dtcLiveTimer = null;
+let dtcMonitorTimer = null;
+let dtcMonitorKick = null;
+let warnRefreshScheduled = false;
+let lastWarnState = 'ok';
+let dtcCopyFlashTimer = null;
+
+function getSensorAlerts(){
+  const alerts = [];
+  if (!connected && !demoActive) return alerts;
+  const has = v => v !== null && v !== undefined && Number.isFinite(Number(v));
+  if (has(liveCoolant)) {
+    const c = Number(liveCoolant);
+    if (c >= 108) alerts.push({ level: 'danger', label: '냉각수', value: Math.round(c) + '°C', reason: '위험 기준 108°C 이상' });
+    else if (c >= 100) alerts.push({ level: 'warn', label: '냉각수', value: Math.round(c) + '°C', reason: '주의 기준 100°C 이상' });
+  }
+  if (has(liveVoltage)) {
+    const v = Number(liveVoltage);
+    if (v < 12.0) alerts.push({ level: 'danger', label: '배터리', value: v.toFixed(1) + 'V', reason: '위험 기준 12.0V 미만' });
+    else if (v > 15.0) alerts.push({ level: 'danger', label: '배터리', value: v.toFixed(1) + 'V', reason: '위험 기준 15.0V 초과' });
+    else if (v < 12.5) alerts.push({ level: 'warn', label: '배터리', value: v.toFixed(1) + 'V', reason: '주의 기준 12.5V 미만' });
+  }
+  if (has(liveOilTemp)) {
+    const o = Number(liveOilTemp);
+    if (o >= 125) alerts.push({ level: 'danger', label: '오일 온도', value: Math.round(o) + '°C', reason: '위험 기준 125°C 이상' });
+    else if (o >= 115) alerts.push({ level: 'warn', label: '오일 온도', value: Math.round(o) + '°C', reason: '주의 기준 115°C 이상' });
+  }
+  return alerts;
+}
+
+function computeWarnState(){
+  let lvl = 0;
+  for (const a of getSensorAlerts()) lvl = Math.max(lvl, a.level === 'danger' ? 2 : 1);
+  if (dtcState.flags.mil || dtcState.flags.stored) lvl = Math.max(lvl, 2);
+  if (dtcState.flags.pending || dtcState.flags.permanent) lvl = Math.max(lvl, 1);
+  if (demoActive) lvl = Math.max(lvl, 1);
+  return lvl === 2 ? 'danger' : lvl === 1 ? 'warn' : 'ok';
+}
+
+function scheduleWarnRefresh(){
+  if (warnRefreshScheduled) return;
+  warnRefreshScheduled = true;
+  requestAnimationFrame(() => {
+    warnRefreshScheduled = false;
+    refreshWarningState();
+  });
+}
+
+function refreshWarningState(){
+  const next = computeWarnState();
+  lastWarnState = next;
+  const btn = $('warnBtn');
+  if (btn && btn.dataset.state !== next) {
+    btn.dataset.state = next;
+    btn.setAttribute('aria-label', next === 'danger' ? '차량 경고: 위험 — 전체 스캔 열기' : next === 'warn' ? '차량 경고: 주의 — 전체 스캔 열기' : '차량 경고: 이상 없음 — 전체 스캔 열기');
+  }
+  const sheet = $('dtcSheet');
+  if (sheet && sheet.dataset.level !== next) sheet.dataset.level = next;
+  if (dtcModalOpen) {
+    renderSensorAlerts();
+    updateDtcModalMeta();
+    updateDtcScanButton();
+  }
+  return next;
+}
+
+function resetDtcVehicleState(){
+  dtcState.flags = { mil: false, stored: false, pending: false, permanent: false };
+  dtcState.scan = null;
+  dtcState.readiness = null;
+  dtcState.lastMonitorAt = 0;
+  dtcState.scanInProgress = false;
+  dtcState.scanSeq++;
+  refreshWarningState();
+  if (dtcModalOpen) {
+    updateDtcModalMeta();
+    updateDtcScanButton();
+    renderDtcResult();
+  }
+}
+
+// 3) 45초 간격 경량 0101 모니터 -----------------------------------------
+function startDtcMonitor(){
+  stopDtcMonitor();
+  dtcMonitorKick = setTimeout(() => {
+    dtcMonitorKick = null;
+    checkMonitor0101();
+  }, 500);
+  dtcMonitorTimer = setInterval(() => { checkMonitor0101(); }, 45000);
+}
+
+function stopDtcMonitor(){
+  if (dtcMonitorTimer) { clearInterval(dtcMonitorTimer); dtcMonitorTimer = null; }
+  if (dtcMonitorKick) { clearTimeout(dtcMonitorKick); dtcMonitorKick = null; }
+}
+
+async function checkMonitor0101(){
+  if (!connected || demoActive || dtcState.scanInProgress) return;
+  try {
+    const r = await cmd('0101', 1500);
+    if (!connected) return;
+    const m = parseObd0101(r);
+    if (m.ok) {
+      dtcState.flags.mil = m.mil;
+      dtcState.flags.stored = m.count > 0;
+      dtcState.readiness = m.readiness;
+      dtcState.lastMonitorAt = Date.now();
+      refreshWarningState();
+    }
+  } catch (e) {
+    log('DTC monitor: ' + e.message);
+  }
+}
+
+// 4) 전체 스캔 (읽기 전용) ----------------------------------------------
+function applyScanResult(result){
+  dtcState.scan = result;
+  dtcState.flags = {
+    mil: result.mil === true,
+    stored: result.codes.some(c => c.status === 'stored') || (result.reportedCount != null && result.reportedCount > 0),
+    pending: result.codes.some(c => c.status === 'pending'),
+    permanent: result.codes.some(c => c.status === 'permanent')
+  };
+  if (result.demo) dtcState.flags.mil = true;
+  if (result.readiness) dtcState.readiness = result.readiness;
+  refreshWarningState();
+}
+
+async function runFullScan(){
+  if (dtcState.scanInProgress) return;
+  if (!connected && !demoActive) return;
+  const seq = ++dtcState.scanSeq;
+  const at = Date.now();
+  dtcState.scanInProgress = true;
+  updateDtcScanButton();
+  try {
+    if (demoActive) {
+      await delay(650);
+      if (seq !== dtcState.scanSeq || !demoActive) return;
+      applyScanResult(buildDemoScanResult(at));
+      dtcState.scanInProgress = false;
+      updateDtcScanButton();
+      await renderDtcResult();
+      return;
+    }
+    const responses = {};
+    const jobs = [
+      ['rDPN', 'ATDPN', 1200],
+      ['r0101', '0101', 1500],
+      ['r03', '03', 2600],
+      ['r07', '07', 2600],
+      ['r0A', '0A', 2600]
+    ];
+    for (const [key, command, timeout] of jobs) {
+      if (!connected || seq !== dtcState.scanSeq) throw new Error('연결이 끊겨 스캔을 중단했습니다.');
+      responses[key] = await cmd(command, timeout);
+      if (seq !== dtcState.scanSeq) return;
+      await delay(70);
+    }
+    if (!connected) throw new Error('연결이 끊겨 스캔을 중단했습니다.');
+    applyScanResult(buildScanResult(responses, at));
+    dtcState.scanInProgress = false;
+    updateDtcScanButton();
+    await renderDtcResult();
+  } catch (e) {
+    if (seq === dtcState.scanSeq) {
+      dtcState.scanInProgress = false;
+      const msg = (e && e.message) ? e.message : String(e);
+      dtcState.scan = { at, demo: false, mil: null, reportedCount: null, codes: [], readiness: null, unsupported: {}, error: msg.startsWith('연결이 끊겨') ? msg : ('통신 오류: ' + msg) };
+      updateDtcScanButton();
+      await renderDtcResult();
+    }
+  } finally {
+    if (seq === dtcState.scanSeq && dtcState.scanInProgress) {
+      dtcState.scanInProgress = false;
+      updateDtcScanButton();
+    }
+  }
+}
+
+// 5) 한글 DTC 사전 지연 로딩 (스캔 결과에 코드가 있을 때만 요청) ----------
+function loadDtcDict(){
+  if (dtcState.dict) return Promise.resolve(dtcState.dict);
+  if (!dtcState.dictPromise) {
+    dtcState.dictPromise = fetch(DTC_DICT_URL).then(resp => {
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      return resp.json();
+    }).then(json => {
+      dtcState.dict = (json && json.codes) ? json.codes : (json || {});
+      return dtcState.dict;
+    }).catch(err => {
+      dtcState.dictPromise = null;
+      throw err;
+    });
+  }
+  return dtcState.dictPromise;
+}
+
+// 6) 모달 UI 렌더링 -----------------------------------------------------
+function fmtDtcTime(ts){
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
+function updateDtcModalMeta(){
+  const sub = $('dtcSub');
+  if (sub) sub.textContent = demoActive ? 'DEMO 모드 · 시뮬레이션' : connected ? 'OBD-II 연결됨 · 45초 간격 자동 점검' : '차량 미연결';
+  const st = $('dtcScanTime');
+  if (st) st.textContent = dtcState.scan ? '스캔 시각 ' + fmtDtcTime(dtcState.scan.at) : '스캔 전';
+}
+
+function updateDtcScanButton(){
+  const btn = $('dtcScanBtn');
+  if (!btn) return;
+  const canScan = (connected || demoActive) && !dtcState.scanInProgress;
+  btn.disabled = !canScan;
+  btn.textContent = dtcState.scanInProgress ? '스캔 중…' : '전체 스캔';
+  const hint = $('dtcScanHint');
+  if (hint) {
+    if (connected) hint.textContent = '연결된 차량에서 확정($03)·보류($07)·영구($0A) 코드를 읽습니다. 코드를 지우는 기능은 넣지 않았습니다(읽기 전용).';
+    else if (demoActive) hint.textContent = 'DEMO 모드: 실제 차량 대신 예시 데이터로 스캔 결과를 보여 줍니다.';
+    else hint.textContent = '차량에 연결하거나 설정에서 DEMO 모드를 켜면 전체 스캔을 사용할 수 있습니다.';
+  }
+}
+
+function renderSensorAlerts(){
+  const box = $('dtcSensorBox');
+  if (!box) return;
+  if (!connected && !demoActive) {
+    box.innerHTML = '<div class="dtc-sensor-empty">현재 실시간 센서 이상 없음<span class="dtc-sensor-sub">차량 연결 시 냉각수·배터리·오일 온도를 함께 표시합니다</span></div>';
+    return;
+  }
+  const alerts = getSensorAlerts();
+  if (!alerts.length) {
+    box.innerHTML = '<div class="dtc-sensor-empty">현재 실시간 센서 이상 없음</div>';
+    return;
+  }
+  box.innerHTML = alerts.map(a =>
+    '<div class="dtc-alert ' + a.level + '"><span class="dtc-alert-dot"></span><b>' + escDtcHtml(a.label) + ' ' + escDtcHtml(a.value) + '</b>' +
+    '<span>' + (a.level === 'danger' ? '위험' : '주의') + '</span><small>' + escDtcHtml(a.reason) + '</small></div>'
+  ).join('');
+}
+
+function readinessHtml(scan){
+  const r = scan.readiness;
+  let inner;
+  if (!r || !r.available) {
+    inner = '<div class="dtc-readiness-val">이 차량은 준비 상태(Readiness) 정보를 응답하지 않았습니다.</div>';
+  } else {
+    const inc = Array.isArray(r.incomplete) ? r.incomplete : [];
+    if (!inc.length) {
+      inner = '<div class="dtc-readiness-val complete">✅ 모든 모니터 완료</div>';
+    } else {
+      inner = '<div class="dtc-readiness-val incomplete">미완료 ' + inc.length + '건 — ' + inc.map(escDtcHtml).join(', ') + '</div>' +
+        '<div class="dtc-chips">' + inc.map(x => '<span class="dtc-chip">' + escDtcHtml(x) + '</span>').join('') + '</div>';
+    }
+  }
+  return '<div class="dtc-readiness"><div class="dtc-readiness-head">배출가스 검사 준비 상태(Readiness)</div>' + inner + '</div>';
+}
+
+function unsupportedNotesHtml(scan){
+  const u = scan.unsupported || {};
+  const notes = [];
+  if (u.stored) notes.push('확정($03) 조회 응답 없음');
+  if (u.pending) notes.push('보류($07) 조회 미지원·응답 없음');
+  if (u.permanent) notes.push('영구($0A) 조회 미지원·응답 없음');
+  if (u.summary) notes.push('0101 요약 응답 없음');
+  if (!notes.length) return '';
+  return '<div class="dtc-unsupported">참고: ' + notes.map(escDtcHtml).join(' · ') + '</div>';
+}
+
+function buildCodeCardHtml(c, dict, dictFailed){
+  const rec = dict ? dict[c.code] : null;
+  const statusCls = c.status;
+  const statusText = DTC_STATUS_LABEL[c.status] || c.status;
+  if (rec) {
+    const sev = rec.severity || 'check';
+    const sevText = DTC_SEVERITY_LABEL[sev] || sev;
+    return '<div class="dtc-code-card" data-code="' + escDtcHtml(c.code) + '" data-status="' + escDtcHtml(statusCls) + '">' +
+      '<div class="dtc-code-top"><span class="dtc-code">' + escDtcHtml(c.code) + '</span>' +
+      '<span class="dtc-chip ' + escDtcHtml(statusCls) + '">' + escDtcHtml(statusText) + '</span>' +
+      '<span class="dtc-chip sev-' + escDtcHtml(sev) + '">' + escDtcHtml(sevText) + '</span></div>' +
+      '<div class="dtc-code-title">' + escDtcHtml(rec.title) + '</div>' +
+      '<div class="dtc-code-causes"><b>흔한 원인</b> · ' + escDtcHtml(rec.causes) + '</div></div>';
+  }
+  const prefix = c.code ? c.code.charAt(0) : '';
+  const guide = DTC_PREFIX_GUIDE[prefix] || '일반 고장 코드입니다.';
+  const q = encodeURIComponent(c.code + ' OBD 고장코드');
+  const unknownNote = dictFailed ? '한글 설명 사전을 불러오지 못했습니다. 검색으로 확인해 보세요.' : guide;
+  return '<div class="dtc-code-card" data-code="' + escDtcHtml(c.code) + '" data-status="' + escDtcHtml(statusCls) + '">' +
+    '<div class="dtc-code-top"><span class="dtc-code">' + escDtcHtml(c.code) + '</span>' +
+    '<span class="dtc-chip ' + escDtcHtml(statusCls) + '">' + escDtcHtml(statusText) + '</span>' +
+    '<span class="dtc-chip unknown">사전 미등재</span></div>' +
+    '<div class="dtc-code-unknown">' + escDtcHtml(unknownNote) + '</div>' +
+    '<div class="dtc-links">' +
+    '<a class="dtc-link" href="https://www.google.com/search?q=' + q + '" target="_blank" rel="noopener noreferrer">구글에서 ' + escDtcHtml(c.code) + ' 검색</a>' +
+    '<a class="dtc-link" href="https://search.naver.com/search.naver?query=' + q + '" target="_blank" rel="noopener noreferrer">네이버에서 검색</a>' +
+    '</div></div>';
+}
+
+async function renderDtcResult(){
+  const box = $('dtcResult');
+  if (!box) return;
+  const token = ++dtcState.renderSeq;
+  const scan = dtcState.scan;
+  if (!scan) {
+    box.innerHTML = '<div class="dtc-placeholder">아직 스캔 기록이 없습니다. [전체 스캔]을 누르면 차량의 확정·보류·영구 고장 코드와 배출가스 검사 준비 상태를 확인합니다.</div>';
+    return;
+  }
+  if (scan.error) {
+    box.innerHTML = '<div class="dtc-error">⚠ ' + escDtcHtml(scan.error) + '</div>';
+    return;
+  }
+  let dict = null;
+  let dictFailed = false;
+  if (scan.codes.length) {
+    try { dict = await loadDtcDict(); }
+    catch (e) { dictFailed = true; dict = null; log('DTC dict: ' + e.message); }
+    if (token !== dtcState.renderSeq) return;
+  }
+  const parts = [];
+  if (scan.demo) parts.push('<div class="dtc-badge-demo">DEMO 시뮬레이션 예시 데이터</div>');
+  parts.push('<div class="dtc-scan-stamp">스캔 시각 ' + escDtcHtml(fmtDtcTime(scan.at)) + '</div>');
+  if (!scan.codes.length) {
+    parts.push('<div class="dtc-ok">✅ 확정·보류·영구 고장 코드가 없어요.</div>');
+  } else {
+    const cnt = { stored: 0, pending: 0, permanent: 0 };
+    for (const c of scan.codes) cnt[c.status] = (cnt[c.status] || 0) + 1;
+    parts.push('<div class="dtc-result-head">발견 코드 <b>' + scan.codes.length + '</b>건 <span>· 확정 ' + cnt.stored + ' · 보류 ' + cnt.pending + ' · 영구 ' + cnt.permanent + '</span></div>');
+    if (dictFailed) parts.push('<div class="dtc-unsupported">한글 설명 사전을 불러오지 못해 코드와 계통 안내만 표시합니다.</div>');
+    for (const c of scan.codes) parts.push(buildCodeCardHtml(c, dict, dictFailed));
+  }
+  parts.push(readinessHtml(scan));
+  const notes = unsupportedNotesHtml(scan);
+  if (notes) parts.push(notes);
+  box.innerHTML = parts.join('');
+}
+
+function renderDtcModal(){
+  const sheet = $('dtcSheet');
+  if (sheet) sheet.dataset.level = lastWarnState;
+  updateDtcModalMeta();
+  renderSensorAlerts();
+  updateDtcScanButton();
+  renderDtcResult();
+}
+
+function openDtcModal(){
+  const modal = $('dtcModal');
+  if (!modal) return;
+  dtcModalOpen = true;
+  modal.classList.add('open');
+  refreshWarningState();
+  renderDtcModal();
+  if (dtcLiveTimer) clearInterval(dtcLiveTimer);
+  dtcLiveTimer = setInterval(() => {
+    if (!dtcModalOpen) return;
+    refreshWarningState();
+  }, 700);
+}
+
+function closeDtcModal(){
+  const modal = $('dtcModal');
+  if (modal) modal.classList.remove('open');
+  dtcModalOpen = false;
+  if (dtcLiveTimer) { clearInterval(dtcLiveTimer); dtcLiveTimer = null; }
+}
+
+// 7) 정비업체용 복사 ----------------------------------------------------
+function buildDtcSummaryText(){
+  const scan = dtcState.scan;
+  const lines = [];
+  lines.push('[OBD-II 차량 점검 요약]');
+  lines.push('스캔 시각: ' + (scan ? fmtDtcTime(scan.at) : '전체 스캔 미실행'));
+  if (scan && scan.demo) lines.push('※ DEMO 시뮬레이션 예시 데이터입니다.');
+  const alerts = getSensorAlerts();
+  if (alerts.length) {
+    lines.push('실시간 센서 알림: ' + alerts.map(a => a.label + ' ' + a.value + ' (' + (a.level === 'danger' ? '위험' : '주의') + ', ' + a.reason + ')').join(' / '));
+  } else {
+    lines.push('실시간 센서 알림: 현재 실시간 센서 이상 없음');
+  }
+  if (scan && scan.error) {
+    lines.push('스캔 오류: ' + scan.error);
+  } else if (scan) {
+    if (scan.codes.length) {
+      lines.push('발견 코드 (' + scan.codes.length + '건):');
+      for (const c of scan.codes) {
+        const rec = dtcState.dict && dtcState.dict[c.code];
+        const label = DTC_STATUS_LABEL[c.status] || c.status;
+        if (rec) {
+          lines.push('- [' + label + '] ' + c.code + ' — ' + rec.title + ' | 흔한 원인: ' + rec.causes + ' | 위험도: ' + (DTC_SEVERITY_LABEL[rec.severity] || rec.severity));
+        } else {
+          lines.push('- [' + label + '] ' + c.code + ' — 사전에 없는 코드 (' + (DTC_PREFIX_GUIDE[c.code.charAt(0)] || '계통 안내 없음') + ')');
+        }
+      }
+    } else {
+      lines.push('발견 코드: ✅ 확정·보류·영구 고장 코드가 없어요.');
+    }
+    const r = scan.readiness;
+    if (r && r.available) {
+      const inc = Array.isArray(r.incomplete) ? r.incomplete : [];
+      lines.push('배출가스 검사 준비 상태(Readiness): ' + (inc.length ? '미완료 ' + inc.length + '건 — ' + inc.join(', ') : '모든 모니터 완료'));
+    } else {
+      lines.push('배출가스 검사 준비 상태(Readiness): 정보 없음');
+    }
+    if (scan.mil !== null && scan.mil !== undefined) {
+      lines.push('MIL(엔진 경고등): ' + (scan.mil ? '점등' : '소등') + (scan.reportedCount != null ? ' · 기록된 확정 코드 수 ' + scan.reportedCount + '건' : ''));
+    }
+  } else {
+    lines.push('전체 스캔 결과: 아직 실행하지 않음');
+  }
+  lines.push('참고: 표준 OBD-II는 엔진·배출가스 전용이며, 워셔액·문 열림·기어 P단 메시지·ABS·에어백·TPMS는 표시되지 않습니다.');
+  return lines.join('\n');
+}
+
+function setCopyFeedback(text, ok){
+  const btn = $('dtcCopyBtn');
+  if (!btn) return;
+  btn.textContent = text;
+  btn.classList.toggle('copied', !!ok);
+  if (dtcCopyFlashTimer) clearTimeout(dtcCopyFlashTimer);
+  dtcCopyFlashTimer = setTimeout(() => {
+    btn.textContent = '정비업체용 복사';
+    btn.classList.remove('copied');
+  }, 2400);
+}
+
+async function copyDtcSummary(){
+  const scan = dtcState.scan;
+  if (scan && scan.codes.length && !dtcState.dict) {
+    try { await loadDtcDict(); } catch (e) {}
+  }
+  const text = buildDtcSummaryText();
+  const fallback = $('dtcCopyFallback');
+  const ta = $('dtcCopyText');
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      if (fallback) fallback.classList.remove('show');
+      setCopyFeedback('복사 완료 ✓', true);
+      return;
+    }
+    throw new Error('clipboard api unavailable');
+  } catch (e) {
+    if (ta) ta.value = text;
+    if (fallback) fallback.classList.add('show');
+    if (ta) {
+      ta.focus();
+      ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (_) {}
+    }
+    let legacyOk = false;
+    try { legacyOk = document.execCommand && document.execCommand('copy'); } catch (_) { legacyOk = false; }
+    if (legacyOk) setCopyFeedback('복사 완료 ✓', true);
+    else setCopyFeedback('아래 텍스트를 길게 눌러 복사하세요', false);
+  }
+}
+
+// 8) 이벤트 연결 -------------------------------------------------------
+$('warnBtn').addEventListener('click', openDtcModal);
+$('dtcCloseBtn').addEventListener('click', closeDtcModal);
+$('dtcModal').addEventListener('click', e => { if (e.target === $('dtcModal')) closeDtcModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && dtcModalOpen) closeDtcModal(); });
+$('dtcScanBtn').addEventListener('click', runFullScan);
+$('dtcCopyBtn').addEventListener('click', copyDtcSummary);
+
+refreshWarningState();
+
+// 테스트용 노출 (파서 단위 검증)
+window.__obdDtcTest = {
+  parseObdFrames, parseObd0101, parseDtcService, decodeDtcBytesToCode, parseProtocolIsCan,
+  buildScanResult, buildDemoScanResult, getSensorAlerts, computeWarnState,
+  applyScanResult, renderDtcResult, renderSensorAlerts, refreshWarningState,
+  loadDict: loadDtcDict, state: dtcState, formatTime: fmtDtcTime, buildSummary: buildDtcSummaryText
+};
 
 // --- 8. 화면 유지(WakeLock) & 풀스크린 & 제어 루틴 ---
 let autoRoutine = localStorage.getItem('obd_auto_routine') !== 'false';
@@ -1930,7 +2925,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.11.0"></script>
+<script src="./sound-engine.js?v=2.12.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
