@@ -1,7 +1,7 @@
-/* OBD2 Virtual Drive Sound Engine — v2.15.0 (02 Deep Horizon — rebuilt as THX Deep Note-inspired choir bloom)
+/* OBD2 Virtual Drive Sound Engine — v2.16.0 (02 Deep Horizon — idle trim + upward cruise ladder; V8/V-Twin earlier shifts)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01 & 03; Deep Horizon has its own 62 Hz)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
- * 02 Deep Horizon (preset 'future', v2.15.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
+ * 02 Deep Horizon (preset 'future', v2.16.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
  *    6 voices × dual detune (12 oscillators, choir harmonics 1..7), individual 3.8–5.2 Hz ±5.5c vibrato, and a
  *    THX micro-detune spread that converges with speed (±16c → ±2.4c at 70+ km/h). Root actually moves through
  *    a 5-zone speed chord progression (whisper A3 → Dm9 → B♭maj9 → C6/9 → grand D major 3.5-oct bloom); v0 sub
@@ -9,6 +9,9 @@
  *    acceleration and peel ×0.22 (−13.1 dB) while coasting. Real-time Ooh ↔ Aah formant crossfade per channel,
  *    cathedral stereo tail (4 cross-fed taps), own 62 Hz HPF. Coasting: steady ±7 km/h / 2.2 s hold or gentle
  *    deceleration 0.8–8 km/h/s → chord target frozen to the anchor; exits on anchor +8 / −10 km/h.
+ *    v2.16.0: idle/low-speed trim −7 dB at 0–15 km/h, smoothly gone by 28 km/h (acceleration/cruise/high-speed
+ *    levels unchanged); while coasting a 4-step upward-only cruise ladder (5 s per step, base → +9th/6th →
+ *    +maj7, every voice rises or holds) resets with a soft gain fade/crossfade — no falling portamento.
  * 03 BMW i7 Iconic: 100% pure Web Audio speed-linked synth (Sub + Dm9/Fmaj7 pad + rising streaks)
  *    4 user-tuned marks linearly interpolated over normalized speed (0.10 / 0.50 / 0.85 / 1.00)
  *    → 1600Hz LP → soft tanh waveshaper → out (no recording file)
@@ -16,8 +19,8 @@
  *    YigitSalihEmecen/Engine_Sim (MIT — vendor/engine-sim/THIRD_PARTY_NOTICE.md): AudioWorklet
  *    event-driven combustion source + exhaust waveguides + driveline/clutch + shift state machine.
  *    Driven purely by OBD/demo speed (km/h) through a virtual drivetrain adapter below:
- *      04 Muscle V8   (EngineSim v8cross + muscle chassis, 6-speed): 25 / 50 / 70 / 95 / 120 km/h
- *      05 Harley V-Twin (EngineSim vtwin + light cruiser chassis, 5-speed): 30 / 50 / 70 / 95 km/h
+ *      04 Muscle V8   (EngineSim v8cross + muscle chassis, 6-speed): 17 / 36 / 52 / 68 / 85 km/h (6th from 85)
+ *      05 Harley V-Twin (EngineSim vtwin + light cruiser chassis, 5-speed): 20 / 38 / 56 / 74 km/h (5th from 74)
  *      ±3 km/h shift hysteresis · virtual throttle from speed slope (Δv/Δt) · 0 km/h real idle.
  * 2-mode full scaling (City 60 / Highway 100 — presets 01–03) + clean AudioContext.suspend() release.
  * v2.12.1: while powered ON the AudioContext is never suspended (silence at 0 km/h is gain 0 only),
@@ -36,6 +39,16 @@
  *          5-zone chord progression, speed-converging micro-detune, Ooh↔Aah formant crossfade, cathedral
  *          tail, coasting peel-back). Legacy counter-pitch sub (55/82.4 Hz) and air shimmer removed.
  *          Presets 01, 03, 04, 05, the unified 22 s demo and warning/DTC logic are untouched.
+ * v2.16.0: driver feedback after the first real-car listen (2026-12-29):
+ *          - 04 Muscle V8 / 05 Harley V-Twin shift boundaries tightened, gearRatios unchanged — V8
+ *            [17, 36, 52, 68, 85] (6th at 85 km/h; 1st boundary adjusted 20→17 after the measured 1→2
+ *            upshift still landed at ~3,870 rpm), V-Twin [20, 38, 56, 74] (5th at 74 km/h); measured
+ *            upshift rpm drops from ~4,000 to ~2,800–3,400.
+ *          - 02 Deep Horizon idle noise ("윙" at 0 km/h) trimmed ~7 dB at 0–15 km/h only (BLOOM_IDLE_TRIM);
+ *            acceleration / coast / high-speed levels stay as measured in v2.15.0.
+ *          - 02 Deep Horizon coasting variation restored inside the THX choir: per-zone 4-step upward-only
+ *            cruise ladder every 5 s (BLOOM_CRUISE_LADDER), loop reset as a slow gain fade/crossfade.
+ *          Presets 01, 03, legacy Bloom code removal and the unified 22 s demo are untouched.
  */
 (function (global) {
   'use strict';
@@ -129,6 +142,8 @@
    * Coasting detection: steady hold within ±7 km/h for 2.2 s (demo enters at ~6.8 s inside the 60 km/h
    * hold) OR gentle deceleration 0.8–8 km/h/s for 1.0 s above 20 km/h; smoothed like gen.py (τ 0.85 s
    * rise / 0.42 s fall); exits on anchor +8 / −10 km/h, hard braking or below 10 km/h.
+   * v2.16.0: idle/low-speed trim −7 dB (0–15 km/h, gone by 28 km/h) + coasting 4-step upward-only cruise
+   * ladder (BLOOM_CRUISE_LADDER, 5 s per step, soft-fade loop reset).
    */
   const BLOOM_VOICE_PANS = [-0.15, -0.50, 0.45, -0.70, 0.72, 0.20];
   const BLOOM_BASE_GAINS = [0.24, 0.22, 0.17, 0.14, 0.12, 0.09];
@@ -194,22 +209,56 @@
     band: 7, hold: 2.2, up: 8, down: 10,          // steady hold → coast; exit on anchor +8 / −10 km/h
     decelMin: 0.8, decelMax: 8.0, decelHold: 1.0, decelWindow: 0.55,   // gentle deceleration (km/h per s)
     coastUpTau: 0.85, coastDownTau: 0.42,         // gen.py exp_smooth rise / fall time constants
-    peelTop: 0.78, peelMid: 0.30                  // top_peel = 1 − 0.78×coast (×0.22 ≈ −13.1 dB), mid_peel = 1 − 0.30×coast
+    peelTop: 0.78, peelMid: 0.30,                 // top_peel = 1 − 0.78×coast (×0.22 ≈ −13.1 dB), mid_peel = 1 − 0.30×coast
+    step: 5.0,                                    // v2.16.0 cruise ladder: seconds per upward step
+    resetDip: 0.12, resetFade: 0.6, resetHold: 1.0, resetBack: 3.0   // loop reset: fade to ×0.12 (−18.4 dB), re-voice under the dip, swell back
   };
+  /* v2.16.0 Deep Horizon cruise variation (restored v2.12.1 rule inside the THX choir): the user's rule is
+   * "항속 때 주는 변주가 음이 떨어지는 음이면 속도가 떨어지는 느낌이 난다. 떨어지지 않는 음으로 계속
+   * 변화를 주고 싶다." Each zone has 4 steps of SEMITONE OFFSETS added to the frozen anchor chord; every
+   * offset is ≥ 0 and non-decreasing per voice, so no voice ever glides down. Step 0 = base chord, then
+   * upper voices add 9th / 6th tensions and the top opens (+2 semitones), 5 s per step. At the top the loop
+   * resets with the soft gain fade/crossfade above (pitch re-tunes under −18 dB, never a falling glide).
+   * Works for every zone (any coasting speed uses the zone chord at its anchor).
+   *   whisper [57,57,64,69,71,76] → +2 top (F#5) → v4 +2 (C#5) → v4 +5 / top +5 (E5/A5)
+   *   dm9     [50,57,62,65,69,74] → +2 top (E5, add9) → v4 +3 (C5, 7th) → v4 +5 / top +3 (D5/F5)
+   *   bbmaj9  [46,53,58,62,69,74] → top +3 (F5, 5th) → v4 +3 (C5, 9th) → v4 +5 / top +5 (D5/G5, 6th/13th)
+   *   c69     [48,55,60,64,67,74] → v4 +2 (A4, 6th) → top +2 (E5) → v4 +5 / top +5 (C5/G5, open C)
+   *   dmajor  [38,50,57,62,66,74] → top +2 (E5, 9th) → v4 +3 (A4, 5th) → v4 +7 / top +7 (C#5/A5, maj7)
+   */
+  const BLOOM_CRUISE_LADDER = {
+    whisper: [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 2], [0, 0, 0, 0, 2, 2], [0, 0, 0, 0, 5, 5]],
+    dm9:     [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 2], [0, 0, 0, 0, 3, 2], [0, 0, 0, 0, 5, 3]],
+    bbmaj9:  [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 3], [0, 0, 0, 0, 3, 3], [0, 0, 0, 0, 5, 5]],
+    c69:     [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 2, 0], [0, 0, 0, 0, 2, 2], [0, 0, 0, 0, 5, 5]],
+    dmajor:  [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 2], [0, 0, 0, 0, 3, 2], [0, 0, 0, 0, 7, 7]]
+  };
+  const BLOOM_CRUISE_LADDER_TOP = 3;               // last ladder index (4 steps: 0..3)
   // Output calibration (measured in Chromium at vol 0.7 → master ×0.392): the choir's native level spans
   // ~17 dB from the thin idle whisper to the high-speed warp, so a +4.2 dB master trim is combined with a
-  // low-speed make-up lift (+8.3 dB at 0 km/h, gone above 55 km/h) — the audible idle whisper sits at
-  // −32 ~ −36 dBFS while acceleration / high-speed warp / C6/9 coast land in −24 ~ −29 dBFS.
+  // low-speed make-up lift (+8.3 dB at 0 km/h, gone above 55 km/h). In v2.15.0 that put the idle whisper at
+  // −32 ~ −36 dBFS while acceleration / high-speed warp / C6/9 coast landed in −24 ~ −29 dBFS. v2.16.0 adds
+  // the −7 dB idle trim below → idle lands around −41 dBFS; acceleration/coast/high-speed are unchanged.
   const BLOOM_OUT = 1.62;             // +4.2 dB master trim
   const BLOOM_LOW_LIFT_DB = 8.3;       // low-speed make-up (dB)
   const BLOOM_LOW_LIFT_REF = 55;       // km/h — make-up fades to 0 here
+  // v2.16.0: driver feedback from the first real-car listen — "출발 전에 시동 켜고 눌렀을 때 출발하지 않은
+  // 아이들링 상태에서 소리가 조금 커. 윙 하는 소리가 굉장히 크고." The v2.15.0 low-speed make-up lifted
+  // 0 km/h by +8.3 dB, so the idle whisper landed around −34 dBFS. A −7.0 dB idle/low-speed trim is now
+  // applied on top, full strength at 0–15 km/h and smoothly gone by 28 km/h, so acceleration / coast /
+  // high-speed levels are exactly as calibrated in v2.15.0. Idle stays audible (≈ −41 dBFS RMS at vol 0.7,
+  // about half the previous amplitude), never muted.
+  const BLOOM_IDLE_TRIM_DB = 7.0;      // idle/low-speed trim (dB, negative gain)
+  const BLOOM_IDLE_TRIM_FULL = 15;     // km/h — full trim up to here
+  const BLOOM_IDLE_TRIM_END = 28;      // km/h — trim fully gone from here
 
   // Live coasting state machine + telemetry for Deep Horizon (02)
   const bloomLive = {
     coast: false, coastMode: '', stableRef: 0, stableSince: null, anchor: 0,
     decelSince: null, hist: [], coastSm: 0, lastT: 0,
     chord: 'whisper', midis: [57, 57, 64, 69, 71, 76], open: 0.12, spread: BLOOM_SPREAD_CENTS,
-    env: [0, 0, 0, 0, 0, 0]
+    env: [0, 0, 0, 0, 0, 0],
+    ladder: 0, ladderAt: 0, resetAt: 0, ladderGain: 1    // v2.16.0 cruise ladder state
   };
 
   /* ══ 04 Muscle V8 · 05 Harley V-Twin — Engine_Sim virtual drivetrain adapter (v2.14.0) ══════════
@@ -217,10 +266,12 @@
    * so this adapter turns that single input into gear changes + pedal inputs:
    *
    *   • Virtual automatic gearbox — shifts on the speed itself, ±3 km/h hysteresis (no hunting):
-   *       04 Muscle V8   (6-speed, v8cross · muscle chassis): 0–25 / 25–50 / 50–70 / 70–95 / 95–120 / 120+
-   *       05 Harley V-Twin (5-speed cruiser, vtwin · light cruiser chassis): 0–30 / 30–50 / 50–70 / 70–95 / 95+
-   *     Each ratio table is set so every gear sweeps up to ~3,800–4,200 rpm before the boundary:
-   *     the Engine_Sim shift cut → clutch open → sync → engage then drops revs and climbs again.
+   *       04 Muscle V8   (6-speed, v8cross · muscle chassis): 0–17 / 17–36 / 36–52 / 52–68 / 68–85 / 85+
+   *       05 Harley V-Twin (5-speed cruiser, vtwin · light cruiser chassis): 0–20 / 20–38 / 38–56 / 56–74 / 74+
+   *     v2.16.0: boundaries pulled in (gearRatios untouched) so shifts come earlier and more often, with
+   *     upshift rpm ~2,500–3,400 (around 3,000 instead of the previous ~3,800–4,200); 6th (V8) / 5th (V-Twin)
+   *     arrives around 74–85 km/h so 100 km/h cruises in top gear. The Engine_Sim shift cut → clutch open →
+   *     sync → engage then drops revs and climbs again.
    *   • Virtual throttle from speed slope (Δv/Δt):
    *       accelerating : 0.40 → 1.00 (V8) / 0.42 → 0.70 (touring V-Twin, soft 50–70 % pull)
    *       steady cruise: 0.11 base + speed-error trim (engine barely loaded)
@@ -244,8 +295,8 @@
   const ES_PRESETS = {
     v8: {
       key: 'v8', engineId: 'v8cross', vehicleId: 'muscle', label: 'Muscle V8 · virtual 6-speed',
-      up: [25, 50, 70, 95, 120],                           // 0–25 / 25–50 / 50–70 / 70–95 / 95–120 / 120+
-      gearRatios: [6.245, 3.123, 2.124, 1.565, 1.239, 1.009],   // ~4,000–4,200 rpm at each boundary
+      up: [17, 36, 52, 68, 85],                            // v2.16.0: 0–17 / 17–36 / 36–52 / 52–68 / 68–85 / 85+ (1st 20→17: measured 1→2 upshift was ~3,870 rpm, 17 lands ~3,300)
+      gearRatios: [6.245, 3.123, 2.124, 1.565, 1.239, 1.009],   // boundary rpm ≈ 2,858 / 3,025 / 2,971 / 2,863 / 2,833 (6th 100 km/h ≈ 2,715)
       gearTeeth: [42, 36, 32, 29, 26, 23],
       vehicle: { mass: 1720, wheelRadius: 0.35, finalDrive: 3.55, dragArea: 0.78,
                  rollingResistance: 0.016, brakeForce: 12500, gearbox: 'manual', shiftTimeMs: 150 },
@@ -257,8 +308,8 @@
     },
     harley: {
       key: 'harley', engineId: 'vtwin', vehicleId: 'sports', label: 'Harley V-Twin · cruiser 5-speed',
-      up: [30, 50, 70, 95],                                // 0–30 / 30–50 / 50–70 / 70–95 / 95+
-      gearRatios: [4.304, 2.582, 1.845, 1.359, 1.076],      // ~3,800 rpm upshifts at 50 & 70 km/h
+      up: [20, 38, 56, 74],                                // v2.16.0: 0–20 / 20–38 / 38–56 / 56–74 / 74+
+      gearRatios: [4.304, 2.582, 1.845, 1.359, 1.076],      // boundary rpm ≈ 2,532 / 2,886 / 3,039 / 2,958 (5th 100 km/h ≈ 3,165)
       gearTeeth: [38, 33, 29, 26, 23],
       vehicle: { mass: 360, wheelRadius: 0.32, finalDrive: 3.55, dragArea: 0.45,
                  rollingResistance: 0.015, brakeForce: 3400, gearbox: 'manual', shiftTimeMs: 95 },
@@ -975,11 +1026,54 @@
     bloomLive.coastSm += (1 - Math.exp(-bDt / bCoastTau)) * (bCoastRaw - bloomLive.coastSm);
     const bCoast = bloomLive.coastSm;
 
+    // v2.16.0 cruise variation ladder (upward-only, 5 s per step, soft gain fade/crossfade on loop reset).
+    // While coasting, the frozen anchor chord climbs step 0 → 1 → 2 → 3; every voice only rises or holds.
+    // After the top step the whole choir fades to ×0.12, re-voices to the base under the dip, and swells
+    // back over 3 s — so the loop reset is never heard as falling notes.
+    let bLadderGain = 1;
+    if (bloomLive.coast) {
+      if (!bloomLive.ladderAt) { bloomLive.ladder = 0; bloomLive.ladderAt = bT; bloomLive.resetAt = 0; }
+      if (!bloomLive.resetAt && bT - bloomLive.ladderAt >= BLOOM_CRUISE.step) {
+        if (bloomLive.ladder < BLOOM_CRUISE_LADDER_TOP) {
+          bloomLive.ladder += 1;
+          bloomLive.ladderAt = bT;
+        } else {
+          bloomLive.resetAt = bT;                // top reached → loop reset fade begins
+        }
+      }
+      if (bloomLive.resetAt) {
+        const rDt = bT - bloomLive.resetAt;
+        const dip = 1 - BLOOM_CRUISE.resetDip;
+        const lowEnd = BLOOM_CRUISE.resetFade + BLOOM_CRUISE.resetHold;
+        if (rDt >= BLOOM_CRUISE.resetBack) {
+          bloomLive.resetAt = 0;
+          bloomLive.ladder = 0;
+          bloomLive.ladderAt = bT;
+        } else {
+          if (rDt < BLOOM_CRUISE.resetFade) {
+            bLadderGain = 1 - dip * smooth(0, BLOOM_CRUISE.resetFade, rDt);
+          } else if (rDt < lowEnd) {
+            bLadderGain = BLOOM_CRUISE.resetDip;
+          } else {
+            bLadderGain = 1 - dip * (1 - smooth(lowEnd, BLOOM_CRUISE.resetBack, rDt));
+          }
+          // re-voice to the base chord while the choir sits under the dip
+          if (bloomLive.ladder !== 0 && rDt >= BLOOM_CRUISE.resetFade + 0.15) bloomLive.ladder = 0;
+        }
+      }
+    } else {
+      bloomLive.ladder = 0; bloomLive.ladderAt = 0; bloomLive.resetAt = 0;
+    }
+    bloomLive.ladderGain = bLadderGain;
+
     // chord target — cosine-eased MIDI glide across the 5 zones; frozen to the anchor speed while coasting
     const bChordSpd = bloomLive.coast ? bloomLive.anchor : spd;
-    const bMidis = bloomMidiAt(bChordSpd);
+    const bZone = bloomZoneName(bChordSpd);
+    const bBaseMidis = bloomMidiAt(bChordSpd);
+    const bLadOff = bloomLive.coast ? BLOOM_CRUISE_LADDER[bZone][bloomLive.ladder] : null;
+    const bMidis = bLadOff ? bBaseMidis.map((m, i) => m + bLadOff[i]) : bBaseMidis;
     bloomLive.midis = bMidis;
-    bloomLive.chord = bloomZoneName(bChordSpd);
+    bloomLive.chord = bZone;
     for (let i = 0; i < bloom.voices.length; i++) {
       const vo = bloom.voices[i];
       vo.osc.frequency.setTargetAtTime(mtof(bMidis[vo.v]), now, BLOOM_GLIDE);
@@ -1027,10 +1121,11 @@
       bloom.branches[i].aahMix.gain.setTargetAtTime(bOpen, now, BLOOM_FORMANT.openTau);
     }
 
-    // calibrated output: master trim × low-speed make-up (constant while active — the thin idle whisper is
-    // audible by design; power OFF is master 0)
+    // calibrated output: master trim × low-speed make-up × v2.16.0 idle trim × v2.16.0 cruise ladder fade
+    // (constant while active — the thin idle whisper is audible by design; power OFF is master 0)
     const bLift = Math.pow(10, (BLOOM_LOW_LIFT_DB * (1 - smooth(0, BLOOM_LOW_LIFT_REF, spd))) / 20);
-    bloom.out.gain.setTargetAtTime(BLOOM_OUT * bLift, now, 0.1);
+    const bIdleTrim = Math.pow(10, (-BLOOM_IDLE_TRIM_DB * (1 - smooth(BLOOM_IDLE_TRIM_FULL, BLOOM_IDLE_TRIM_END, spd))) / 20);
+    bloom.out.gain.setTargetAtTime(BLOOM_OUT * bLift * bIdleTrim * bLadderGain, now, 0.1);
 
     // 03 BMW i7 Iconic — pure speed-linked synth (linear interpolation across the 4 tuned marks)
     iconic.out.gain.setTargetAtTime(icEnv * ICONIC_OUT, now, SMOOTH);
@@ -1192,6 +1287,9 @@
       bloomEnv: bloomLive.env.map(x => Math.round(x * 10000) / 10000),
       bloomMidi: bloomLive.midis.map(x => Math.round(x * 100) / 100),
       bloomAnchor: Math.round(bloomLive.anchor * 10) / 10,
+      bloomLadder: bloomLive.ladder,                                  // v2.16.0 cruise ladder step 0..3
+      bloomLadderGain: Math.round(bloomLive.ladderGain * 1000) / 1000,
+      bloomReset: bloomLive.resetAt > 0,
       bloomFreq: bloom ? bloom.voices.map(vo => Math.round(vo.osc.frequency.value * 100) / 100) : [],
       // preset routing gates (diagnostics / no-overlap verification)
       gates: {
