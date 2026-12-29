@@ -1,0 +1,98 @@
+/* ============================================================
+   ESSENZA OBD2 — 공통 디자인 토큰 (theme.css)
+   index.html / audio.html / ambient.html 세 페이지가 공유합니다.
+   색·폰트·모서리·상태색을 바꿀 때는 이 파일 한 곳만 고치세요.
+   ============================================================ */
+
+/* Pretendard Variable (한글·영문·숫자 한 가족, 굵기 45~930) */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+
+:root {
+  color-scheme: dark;
+
+  /* ---- 색: 배경·패널 ---- */
+  --bg: #090d0c;            /* 페이지 배경 (기존 메인 유지) */
+  --panel: #111615;         /* 모달·패널 */
+  --card-bg: #121817;       /* 카드 */
+  --panel-border: #1c2522;  /* 테두리 */
+  --track-bg: #1b2421;      /* 슬라이더·게이지 트랙 */
+
+  /* ---- 색: 강조·상태 (의미 고정) ---- */
+  --accent: #00e5c7;                    /* 민트↔시안, 정상·활성 */
+  --accent-glow: rgba(0, 229, 199, .35);
+  --sub: #38bdf8;                       /* 보조 정보 */
+  --warn: #f59e0b;                      /* 주의 */
+  --warn-glow: rgba(245, 158, 11, .30);
+  --err: #ff3b47;                       /* 오류·레드존·위험 버튼 */
+  --err-glow: rgba(255, 59, 71, .35);
+
+  /* 기존 변수명 호환 (index.html이 이미 쓰는 이름) */
+  --mint: var(--accent);
+  --mint-glow: var(--accent-glow);
+  --cyan: var(--sub);
+  --amber: var(--warn);
+  --amber-glow: var(--warn-glow);
+  --red: var(--err);
+  --red-glow: var(--err-glow);
+
+  /* ---- 색: 텍스트 3단계 ---- */
+  --text-primary: #f5f7f6;
+  --text-secondary: #7d8c87;
+  --text-dim: #4a5753;
+
+  /* ---- 폰트 ---- */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace; /* DTC 코드·로그 전용 */
+
+  /* ---- 타이포 위계 (기존 메인 수치 그대로 박제 — 속도 표시 안 흔들림) ---- */
+  --type-display-size: clamp(50px, 9.5vh, 76px);  /* 속도 숫자 */
+  --type-display-weight: 950;
+  --type-display-spacing: -3px;
+  --type-speed-side-size: clamp(38px, 8.2vh, 52px); /* 가로 모드 속도 */
+  --type-gauge-size: clamp(22px, 4.4vh, 28px);      /* RPM 숫자 */
+  --type-label-size: 11px;                          /* 대문자 라벨 */
+  --type-label-spacing: .12em;
+
+  /* ---- 모서리 ---- */
+  --radius-lg: 18px;
+  --radius-md: 14px;
+  --radius-sm: 8px;
+  --radius-pill: 999px;
+
+  /* ---- 여백 스케일 ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  /* ---- 목록·테이블 (경고 스캔, DTC, 로그) ---- */
+  --row-height: 44px;
+  --row-divider: 1px solid var(--panel-border);
+}
+
+/* 공통 기본값 */
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text-primary);
+}
+
+/* 숫자 고정폭: RPM·속도 자릿수 흔들림 방지 */
+.tabular, .num-val, .rpm-num, .speed-num, .speed-l-num, .val-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 라벨 공통형 */
+.label {
+  font-size: var(--type-label-size);
+  letter-spacing: var(--type-label-spacing);
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+/* 상태 표시 의미 고정: 정상=accent, 주의=warn, 오류=err */
+.state-ok   { color: var(--accent); }
+.state-warn { color: var(--warn); }
+.state-err  { color: var(--err); }
