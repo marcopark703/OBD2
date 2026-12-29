@@ -1,4 +1,4 @@
-/* OBD2 Virtual Drive Sound Engine — v2.16.0 (02 Deep Horizon — idle trim + upward cruise ladder; V8/V-Twin earlier shifts)
+/* OBD2 Virtual Drive Sound Engine — v2.17.0 (glitch fix: 'playback' buffer · selected-synth-only DSP · changed-value-only AudioParam automation)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01 & 03; Deep Horizon has its own 62 Hz)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Deep Horizon (preset 'future', v2.16.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
@@ -49,6 +49,16 @@
  *          - 02 Deep Horizon coasting variation restored inside the THX choir: per-zone 4-step upward-only
  *            cruise ladder every 5 s (BLOOM_CRUISE_LADDER), loop reset as a slow gain fade/crossfade.
  *          Presets 01, 03, legacy Bloom code removal and the unified 22 s demo are untouched.
+ * v2.17.0: driver feedback (2026-12-29, in-car via phone Bluetooth): presets 04 Muscle V8 and 05 Harley V-Twin
+ *          crackled heavily ("3.5파이 단자를 껐다 뺐다 할 때 지지직거리는 느낌"), 01–03 were clean.
+ *          - AudioContext latencyHint 'interactive' → 'playback' (a much larger buffer on Android Chrome).
+ *          - 01/02/03 synths are now built on demand for the selected preset and released (gate fade → osc.stop +
+ *            disconnect) when another preset is chosen; previously all three ran under a bus gain of 0 (~80 extra
+ *            oscillators) on top of Engine_Sim. AudioContext is still never suspended while powered (v2.12.1).
+ *          - apply() only updates the selected preset's AudioParams and only when the target actually changed
+ *            (epsilon dedupe), instead of rebuilding ~130 setTargetAtTime calls up to 40×/s from duplicate ticks.
+ *          - combustion-worklet.js skips the Gaussian onset exp once ts > 7 τ (identical to double precision).
+ *          Sound design, levels, shift boundaries, demo curve and UI are unchanged.
  */
 (function (global) {
   'use strict';
@@ -326,7 +336,7 @@
     active: false, key: null, sim: null, token: 0, timer: null, ready: false, error: null, blocked: false,
     lastMs: 0, hist: [], dvSm: 0, simSlopeSm: 0, prevSim: 0, thrSm: 0, brkSm: 0, errI: 0, gearCmd: 1,
     rpm: 0, simSpeed: 0, gear: 1, gearCount: 6, throttle: 0, brake: 0,
-    load: 0, overrun: 0, phase: '', shifting: false, worklet: false, coasting: false
+    load: 0, overrun: 0, phase: '', shifting: false, worklet: false, coasting: false, lastTrim: null
   };
 
   function loadEngineSim() {
@@ -431,6 +441,7 @@
    * Wrapped with inverse wobble curve (fixed 1.9Hz gentle shimmer at low speed → flat at high speed)
    */
   function buildAvas() {
+    const oscs = [];                                   // v2.17.0: every oscillator, for stop() on release
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
     // Original Taycan ceiling below 2.2kHz (no dentist-drill whine)
@@ -443,7 +454,7 @@
       osc.type = 'sine';
       osc.frequency.value = 110;
       const g = ctx.createGain(); g.gain.value = 0;
-      osc.connect(g); g.connect(lp); osc.start();
+      osc.connect(g); g.connect(lp); osc.start(); oscs.push(osc);
       return { osc, g };
     });
 
@@ -460,7 +471,7 @@
     bodyOsc.connect(bodyLP); bodyLP.connect(bodyGain);
     bodySub.connect(subGain); subGain.connect(bodyGain);
     bodyGain.connect(out);
-    bodyOsc.start(); bodySub.start();
+    bodyOsc.start(); bodySub.start(); oscs.push(bodyOsc, bodySub);
 
     // Inverse wobble shimmer (fixed 1.9Hz, depth scales to 0 at higher speed!)
     const shimmerNode = ctx.createGain(); shimmerNode.gain.value = 1.0;
@@ -470,13 +481,21 @@
     const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 1.9;
     const lfoDepth = ctx.createGain(); lfoDepth.gain.value = 0;
     lfo.connect(lfoDepth); lfoDepth.connect(shimmerNode.gain);
-    lfo.start();
+    lfo.start(); oscs.push(lfo);
 
-    avas = { bus, out, lp, layers, bodyOsc, bodySub, bodyLP, bodyGain, lfoDepth };
+    avas = { bus, out, lp, layers, bodyOsc, bodySub, bodyLP, bodyGain, lfoDepth, oscs, cache: new Map(), on: false };
   }
 
   /* 02 Deep Horizon — THX-inspired real-time choir bloom engine (v2.15.0, see constants above) */
   function buildBloom() {
+    // v2.17.0: a freshly built choir starts from a clean coast/ladder state (the state machine only runs
+    // while this preset is selected, so a previous session's anchor/coast must not leak in).
+    bloomLive.coast = false; bloomLive.coastMode = ''; bloomLive.stableRef = 0; bloomLive.stableSince = null;
+    bloomLive.anchor = 0; bloomLive.decelSince = null; bloomLive.hist = []; bloomLive.coastSm = 0; bloomLive.lastT = 0;
+    bloomLive.chord = 'whisper'; bloomLive.midis = [57, 57, 64, 69, 71, 76]; bloomLive.open = 0.12;
+    bloomLive.spread = BLOOM_SPREAD_CENTS; bloomLive.env = [0, 0, 0, 0, 0, 0];
+    bloomLive.ladder = 0; bloomLive.ladderAt = 0; bloomLive.resetAt = 0; bloomLive.ladderGain = 1;
+    const oscs = [];                                   // v2.17.0: every oscillator, for stop() on release
     // v2.15.0: the choir carries its own 4th-order 62 Hz HPF and feeds master directly, bypassing the
     // global 72 Hz HPF so the D2 (73.4 Hz) THX bloom is not shaved off.
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(master);
@@ -501,13 +520,13 @@
         const vib = ctx.createOscillator(); vib.type = 'sine';
         vib.frequency.value = BLOOM_VIB_RATE[0] + Math.random() * (BLOOM_VIB_RATE[1] - BLOOM_VIB_RATE[0]);
         const vibDepth = ctx.createGain(); vibDepth.gain.value = BLOOM_VIB_CENTS;
-        vib.connect(vibDepth); vibDepth.connect(osc.detune); vib.start();
+        vib.connect(vibDepth); vibDepth.connect(osc.detune); vib.start(); oscs.push(vib);
         // slow drift: 0.23 Hz ±jitter, depth = d × spread × 0.35 cents (spread collapses as speed rises)
         const drift = ctx.createOscillator(); drift.type = 'sine';
         drift.frequency.value = BLOOM_DRIFT_LFO_HZ * (0.91 + Math.random() * 0.18);
         const driftDepth = ctx.createGain(); driftDepth.gain.value = d * BLOOM_SPREAD_CENTS * 0.35;
-        drift.connect(driftDepth); driftDepth.connect(osc.detune); drift.start();
-        osc.connect(g); g.connect(pan); pan.connect(voiceMix); osc.start();
+        drift.connect(driftDepth); driftDepth.connect(osc.detune); drift.start(); oscs.push(drift);
+        osc.connect(g); g.connect(pan); pan.connect(voiceMix); osc.start(); oscs.push(osc);
         voices.push({ v, d, osc, g, vibDepth, driftDepth });
       }
     }
@@ -575,7 +594,7 @@
     const hpB = biquad('highpass', BLOOM_MIX.hp, 0.707);
     mix.connect(hpA); hpA.connect(hpB); hpB.connect(out);
 
-    bloom = { bus, out, voices, branches };
+    bloom = { bus, out, voices, branches, oscs, cache: new Map(), on: false };
   }
 
   /* 03 BMW i7 Iconic — 100% pure Web Audio speed-linked synth (same engine as the 'BMW i7 사운드 랩' mini-app)
@@ -583,6 +602,7 @@
    *         · Rising Streaks (5 voices)  →  lowpass 1600 Hz (Q 0.707) → soft tanh waveshaper → out
    */
   function buildIconic() {
+    const oscs = [];                                   // v2.17.0: every oscillator, for stop() on release
     const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(hpf);
     const out = ctx.createGain(); out.gain.value = 0; out.connect(bus);
 
@@ -609,7 +629,7 @@
     const subOscs = [[51.1, 0.31, -0.16], [75.4, 0.14, -0.22], [110.4, 0.09, -0.20]].map(([f, a, oct]) => {
       const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.value = f;
       const g = ctx.createGain(); g.gain.value = a;
-      osc.connect(g); g.connect(subBus); osc.start();
+      osc.connect(g); g.connect(subBus); osc.start(); oscs.push(osc);
       return { osc, f, oct };
     });
 
@@ -625,7 +645,7 @@
       const g = ctx.createGain(); g.gain.value = a * 0.18;
       const gh = ctx.createGain(); gh.gain.value = 0;
       o1.connect(g); o2.connect(g); o2h.connect(gh); gh.connect(g); g.connect(padBus);
-      o1.start(); o2.start(); o2h.start();
+      o1.start(); o2.start(); o2h.start(); oscs.push(o1, o2, o2h);
       return { o1, o2, o2h, f, a, det, g, gh };
     });
 
@@ -635,12 +655,89 @@
     ].map(([f0, a]) => {
       const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.value = f0;
       const g = ctx.createGain(); g.gain.value = 0;
-      osc.connect(g); g.connect(streakBus); osc.start();
+      osc.connect(g); g.connect(streakBus); osc.start(); oscs.push(osc);
       return { osc, f0, a, g };
     });
 
-    iconic = { bus, out, shaper, lp, subBus, padBus, streakBus, subOscs, padVoices, streakVoices };
+    iconic = { bus, out, shaper, lp, subBus, padBus, streakBus, subOscs, padVoices, streakVoices, oscs, cache: new Map(), on: false };
   }
+
+  /* ── 01/02/03 synth lifecycle (v2.17.0) ─────────────────────────────────────────────────────
+   * Only the selected synth exists while a powered/demo session uses it. Selecting a preset builds its
+   * graph once and fades its gate in (τ 0.12 s, same as before); leaving it fades the gate out along the
+   * same curve and, ~0.8 s later (≈ −58 dB), stops every oscillator and disconnects the bus. Previously
+   * all three synths (≈80 oscillators) ran continuously under a bus gain of 0 even while Engine_Sim or
+   * another synth was playing. The AudioContext itself is never suspended while powered (v2.12.1).
+   */
+  const SYNTH_FADE = 0.12;        // gate time constant
+  const SYNTH_RELEASE_MS = 800;   // fade finished before osc.stop() / disconnect
+  const synthTimers = { avas: null, bloom: null, iconic: null };
+
+  function synthRef(name) { return name === 'avas' ? avas : name === 'bloom' ? bloom : iconic; }
+
+  function disposeSynth(name) {
+    const s = synthRef(name);
+    if (!s) return;
+    if (name === 'avas') avas = null; else if (name === 'bloom') bloom = null; else iconic = null;
+    for (let i = 0; i < s.oscs.length; i++) {
+      try { s.oscs[i].stop(); } catch (_) {}
+      try { s.oscs[i].disconnect(); } catch (_) {}
+    }
+    try { s.bus.disconnect(); } catch (_) {}
+    try { s.out.disconnect(); } catch (_) {}
+  }
+
+  function releaseSynth(name) {
+    const s = synthRef(name);
+    if (!s || !s.on) return;
+    s.on = false;
+    try {
+      const now = ctx.currentTime;
+      s.bus.gain.cancelScheduledValues(now);
+      s.bus.gain.setTargetAtTime(0, now, SYNTH_FADE);
+    } catch (_) {}
+    if (synthTimers[name] !== null) clearTimeout(synthTimers[name]);
+    synthTimers[name] = setTimeout(() => { synthTimers[name] = null; disposeSynth(name); }, SYNTH_RELEASE_MS);
+  }
+
+  function activateSynth(name) {
+    const s = synthRef(name);
+    if (!s || s.on) return;
+    if (synthTimers[name] !== null) { clearTimeout(synthTimers[name]); synthTimers[name] = null; }
+    s.on = true;
+    try {
+      const now = ctx.currentTime;
+      s.bus.gain.cancelScheduledValues(now);
+      s.bus.gain.setTargetAtTime(1, now, SYNTH_FADE);
+    } catch (_) {}
+  }
+
+  function syncSynths(active) {
+    const wantAvas = active && state.preset === 'avas';
+    const wantBloom = active && state.preset === 'future';
+    const wantIconic = active && state.preset === 'iconic';
+    if (wantAvas) { if (!avas) buildAvas(); activateSynth('avas'); } else releaseSynth('avas');
+    if (wantBloom) { if (!bloom) buildBloom(); activateSynth('bloom'); } else releaseSynth('bloom');
+    if (wantIconic) { if (!iconic) buildIconic(); activateSynth('iconic'); } else releaseSynth('iconic');
+  }
+
+  /* v2.17.0 AudioParam automation dedupe: remember the last target handed to each AudioParam and skip
+   * re-scheduling when the new target is within epsilon. Duplicate telemetry ticks (8 publishTelemetry()
+   * sources per OBD poll) and steady cruise used to re-send every parameter up to 40×/s, flooding the
+   * audio thread with thousands of redundant automation events. Values themselves are unchanged. */
+  let paramSetCount = 0, paramSkipCount = 0;
+  function setP(s, param, value, now, tau, eps) {
+    const prev = s.cache.get(param);
+    if (prev !== undefined && Math.abs(prev - value) <= (eps === undefined ? 1e-4 : eps)) {
+      paramSkipCount++;
+      return false;
+    }
+    s.cache.set(param, value);
+    paramSetCount++;
+    param.setTargetAtTime(value, now, tau);
+    return true;
+  }
+  const masterP = { cache: new Map() };
 
   /* ── Engine_Sim virtual drivetrain — lifecycle & control loop (v2.14.0) ─────────────────── */
 
@@ -660,6 +757,7 @@
     es.active = false; es.key = null; es.ready = false;
     es.rpm = 0; es.simSpeed = 0; es.gear = 0; es.throttle = 0; es.brake = 0;
     es.load = 0; es.overrun = 0; es.phase = ''; es.shifting = false; es.worklet = false; es.coasting = false;
+    es.lastTrim = null;
   }
 
   /* Called from apply(): keep Engine_Sim running exactly when a powered/demo session uses 04 or 05. */
@@ -677,6 +775,7 @@
     es.hist = []; es.dvSm = 0; es.simSlopeSm = 0; es.prevSim = 0; es.thrSm = 0; es.brkSm = 0; es.errI = 0;
     es.gearCmd = 1; es.rpm = 0; es.simSpeed = 0; es.gear = 1; es.gearCount = cfg.gearRatios.length;
     es.load = 0; es.overrun = 0; es.phase = ''; es.shifting = false; es.worklet = false; es.coasting = false;
+    es.lastTrim = null;
     const token = ++es.token;
     loadEngineSim().then(mod => {
       if (token !== es.token) return;                       // preset/power changed while the module loaded
@@ -740,6 +839,7 @@
       const n = ctx.currentTime;
       esIn.gain.cancelScheduledValues(n);
       esIn.gain.setValueAtTime(cfg.busTrim * (1 + cfg.idleLift), n);
+      es.lastTrim = cfg.busTrim * (1 + cfg.idleLift);
       esBus.gain.cancelScheduledValues(n);
       esBus.gain.setValueAtTime(0, n);
       esBus.gain.linearRampToValueAtTime(1, n + 0.05);
@@ -766,10 +866,13 @@
 
     const target = state.speed;                             // OBD / demo speed (km/h) — the only input
 
-    // per-engine output trim + gentle low-speed idle lift (vol 0.7 calibration)
+    // per-engine output trim + gentle low-speed idle lift (vol 0.7 calibration) — v2.17.0: only when it changes
     if (esIn) {
       const trim = cfg.busTrim * (1 + cfg.idleLift * (1 - smooth(0, 18, target)));
-      esIn.gain.setTargetAtTime(trim, ctx.currentTime, 0.12);
+      if (es.lastTrim === null || Math.abs(trim - es.lastTrim) > 1e-4) {
+        es.lastTrim = trim;
+        esIn.gain.setTargetAtTime(trim, ctx.currentTime, 0.12);
+      }
     }
 
     // speed slope over the last 0.3 s (robust to 40 ms demo steps & slow OBD PID updates)
@@ -847,7 +950,9 @@
     if (ctx) { kickAudio(); return; }
     const AC = global.AudioContext || global.webkitAudioContext;
     if (!AC) return;
-    ctx = new AC({ latencyHint: 'interactive' });
+    // v2.17.0: 'interactive' is the smallest buffer Android Chrome offers (a regular source of underruns
+    // with the Engine_Sim graph); 'playback' gives the audio thread a much larger safety margin.
+    ctx = new AC({ latencyHint: 'playback' });
 
     hpf = ctx.createBiquadFilter();
     hpf.type = 'highpass';
@@ -878,9 +983,7 @@
     esIn.gain.value = 1;
     esIn.connect(esBus);
 
-    buildAvas();
-    buildBloom();
-    buildIconic();
+    // v2.17.0: 01/02/03 synths are built lazily by syncSynths() when (and only while) selected.
     kickAudio();
   }
 
@@ -907,13 +1010,13 @@
     const fadeSpeed = demoTimer !== null ? 100 : state.fadeSpeed;
     const spdNorm = clamp(spd / fadeSpeed, 0, 1);
     const env = speedEnvelope(spd, fadeSpeed);
-    const icP = iconicParamsAt(spdNorm);
-    const icEnv = spd < 2 ? 0 : iconicEnvelopeAt(spdNorm, icP.smoothStart);
 
     const active = state.power || demoTimer !== null;
 
     // v2.14.0: start / stop / swap the Engine_Sim engine with the active state & preset
     syncEngineSim(active);
+    // v2.17.0: build/gate only the selected 01–03 synth; fade out + release the others
+    syncSynths(active);
 
     if (active) {
       // v2.12.1: keep the context running while powered — even at 0 km/h or in a fade-out zone
@@ -927,35 +1030,36 @@
     }
 
     const mTarget = active ? state.volume * 0.56 : 0; // benchmark master level (calibrated to the original Future Synth loudness)
-    master.gain.setTargetAtTime(mTarget, now, active ? 0.08 : 0.12);
+    setP(masterP, master.gain, mTarget, now, active ? 0.08 : 0.12, 1e-5);
 
-    // Preset routing
-    avas.bus.gain.setTargetAtTime(state.preset === 'avas' ? 1 : 0, now, 0.12);
-    bloom.bus.gain.setTargetAtTime(state.preset === 'future' ? 1 : 0, now, 0.12);
-    iconic.bus.gain.setTargetAtTime(state.preset === 'iconic' ? 1 : 0, now, 0.12);
+    // v2.17.0: preset routing gates are opened/closed once by syncSynths() (not re-sent every apply).
+    // Each block below runs only for the selected, live synth, and setP() only schedules a parameter
+    // when its target actually changed.
 
     // 01 Electric Glide — Exact original NOCAN Taycan (58Hz Shepard + bodySub + 5th body)
     // Scaled cleanly inside the selected mode (60 or 100 km/h) + inverse wobble curve
-    const phaseBase = spdNorm * 2.2;
-    const center = 1.65;
-    const sigma = 1.12;
-    const loadLike = smooth(0.05, 0.85, env);
-    for (let k = 0; k < avas.layers.length; k++) {
-      const pos = (phaseBase + k) % 4;
-      const freq = 58 * Math.pow(2, pos);
-      const bell = Math.exp(-Math.pow((pos - center) / sigma, 2));
-      avas.layers[k].osc.frequency.setTargetAtTime(freq, now, SMOOTH);
-      avas.layers[k].g.gain.setTargetAtTime(bell * (0.16 + 0.14 * loadLike), now, SMOOTH);
+    if (avas && avas.on) {
+      const phaseBase = spdNorm * 2.2;
+      const center = 1.65;
+      const sigma = 1.12;
+      const loadLike = smooth(0.05, 0.85, env);
+      for (let k = 0; k < avas.layers.length; k++) {
+        const pos = (phaseBase + k) % 4;
+        const freq = 58 * Math.pow(2, pos);
+        const bell = Math.exp(-Math.pow((pos - center) / sigma, 2));
+        setP(avas, avas.layers[k].osc.frequency, freq, now, SMOOTH);
+        setP(avas, avas.layers[k].g.gain, bell * (0.16 + 0.14 * loadLike), now, SMOOTH);
+      }
+      const bf = 52 * Math.pow(2, spdNorm * 1.15);
+      setP(avas, avas.bodyOsc.frequency, bf * 1.5, now, SMOOTH);
+      setP(avas, avas.bodySub.frequency, bf, now, SMOOTH);
+      setP(avas, avas.bodyLP.frequency, 150 + 520 * loadLike + 160 * spdNorm, now, SMOOTH);
+      setP(avas, avas.bodyGain.gain, 0.10 + 0.34 * loadLike + 0.10 * spdNorm, now, SMOOTH);
+      setP(avas, avas.lp.frequency, 420 + 1350 * loadLike + 380 * spdNorm, now, SMOOTH);
+      const lowSpeedMotion = 1 - smooth(0.24, 0.68, spdNorm);
+      setP(avas, avas.lfoDepth.gain, 0.065 * lowSpeedMotion, now, 0.18);
+      setP(avas, avas.out.gain, env * 0.34, now, SMOOTH);
     }
-    const bf = 52 * Math.pow(2, spdNorm * 1.15);
-    avas.bodyOsc.frequency.setTargetAtTime(bf * 1.5, now, SMOOTH);
-    avas.bodySub.frequency.setTargetAtTime(bf, now, SMOOTH);
-    avas.bodyLP.frequency.setTargetAtTime(150 + 520 * loadLike + 160 * spdNorm, now, SMOOTH);
-    avas.bodyGain.gain.setTargetAtTime(0.10 + 0.34 * loadLike + 0.10 * spdNorm, now, SMOOTH);
-    avas.lp.frequency.setTargetAtTime(420 + 1350 * loadLike + 380 * spdNorm, now, SMOOTH);
-    const lowSpeedMotion = 1 - smooth(0.24, 0.68, spdNorm);
-    avas.lfoDepth.gain.setTargetAtTime(0.065 * lowSpeedMotion, now, 0.18);
-    avas.out.gain.setTargetAtTime(env * 0.34, now, SMOOTH);
 
     // 02 Deep Horizon — THX choir bloom (v2.15.0): speed-driven 5-zone chord progression + coasting peel-back
     //   coast enter: speed held within ±7 km/h for 2.2 s (demo → ~6.8 s inside the 60 km/h hold) OR gentle
@@ -963,6 +1067,7 @@
     //   coast hold : chord target frozen to the anchor speed · upper 3 voices ×0.22 (−13.1 dB) + lower 3 ×0.70
     //                warm hum · formant leans back toward Ooh · choir spread relaxes
     //   coast exit : anchor +8 km/h (re-accelerate) / steady anchor −10 km/h / hard braking / < 10 km/h
+    if (bloom && bloom.on) {
     const bT = performance.now() / 1000;
     const bDt = bloomLive.lastT ? clamp(bT - bloomLive.lastT, 0.005, 0.25) : 0.04;
     bloomLive.lastT = bT;
@@ -1076,7 +1181,7 @@
     bloomLive.chord = bZone;
     for (let i = 0; i < bloom.voices.length; i++) {
       const vo = bloom.voices[i];
-      vo.osc.frequency.setTargetAtTime(mtof(bMidis[vo.v]), now, BLOOM_GLIDE);
+      setP(bloom, vo.osc.frequency, mtof(bMidis[vo.v]), now, BLOOM_GLIDE);
     }
 
     // THX micro-detune convergence: ±16 cents loose whisper → ±2.4 cents locked choir at 70+ km/h
@@ -1087,8 +1192,8 @@
     const bDriftLfo = bSpread * 0.35;
     for (let i = 0; i < bloom.voices.length; i++) {
       const vo = bloom.voices[i];
-      vo.osc.detune.setTargetAtTime(vo.d * bDriftBase, now, 0.5);
-      vo.driftDepth.gain.setTargetAtTime(vo.d * bDriftLfo, now, 0.5);
+      setP(bloom, vo.osc.detune, vo.d * bDriftBase, now, 0.5);
+      setP(bloom, vo.driftDepth.gain, vo.d * bDriftLfo, now, 0.5);
     }
 
     // per-voice speed opening (gen.py voice_env): v0 sub silent until 14 km/h then awakens 14→59;
@@ -1107,7 +1212,7 @@
     bloomLive.env = bEnv;
     for (let i = 0; i < bloom.voices.length; i++) {
       const vo = bloom.voices[i];
-      vo.g.gain.setTargetAtTime(bEnv[vo.v] * 0.5, now, BLOOM_GLIDE);
+      setP(bloom, vo.g.gain, bEnv[vo.v] * 0.5, now, BLOOM_GLIDE);
     }
 
     // Ooh ↔ Aah formant crossfade: leans Aah with speed, relaxes toward Ooh while coasting
@@ -1117,46 +1222,51 @@
     );
     bloomLive.open = bOpen;
     for (let i = 0; i < 2; i++) {
-      bloom.branches[i].oohMix.gain.setTargetAtTime(1 - bOpen, now, BLOOM_FORMANT.openTau);
-      bloom.branches[i].aahMix.gain.setTargetAtTime(bOpen, now, BLOOM_FORMANT.openTau);
+      setP(bloom, bloom.branches[i].oohMix.gain, 1 - bOpen, now, BLOOM_FORMANT.openTau);
+      setP(bloom, bloom.branches[i].aahMix.gain, bOpen, now, BLOOM_FORMANT.openTau);
     }
 
     // calibrated output: master trim × low-speed make-up × v2.16.0 idle trim × v2.16.0 cruise ladder fade
     // (constant while active — the thin idle whisper is audible by design; power OFF is master 0)
     const bLift = Math.pow(10, (BLOOM_LOW_LIFT_DB * (1 - smooth(0, BLOOM_LOW_LIFT_REF, spd))) / 20);
     const bIdleTrim = Math.pow(10, (-BLOOM_IDLE_TRIM_DB * (1 - smooth(BLOOM_IDLE_TRIM_FULL, BLOOM_IDLE_TRIM_END, spd))) / 20);
-    bloom.out.gain.setTargetAtTime(BLOOM_OUT * bLift * bIdleTrim * bLadderGain, now, 0.1);
+    setP(bloom, bloom.out.gain, BLOOM_OUT * bLift * bIdleTrim * bLadderGain, now, 0.1);
+    } // end bloom (02) block
 
     // 03 BMW i7 Iconic — pure speed-linked synth (linear interpolation across the 4 tuned marks)
-    iconic.out.gain.setTargetAtTime(icEnv * ICONIC_OUT, now, SMOOTH);
-    iconic.lp.frequency.setTargetAtTime(icP.lpf, now, 0.08);
+    if (iconic && iconic.on) {
+      const icP = iconicParamsAt(spdNorm);
+      const icEnv = spd < 2 ? 0 : iconicEnvelopeAt(spdNorm, icP.smoothStart);
+      setP(iconic, iconic.out.gain, icEnv * ICONIC_OUT, now, SMOOTH);
+      setP(iconic, iconic.lp.frequency, icP.lpf, now, 0.08);
 
-    //   Layer 1 · Sub
-    iconic.subBus.gain.setTargetAtTime(smooth(0.06, 0.55, spdNorm) * 0.85 * (icP.sub / 100), now, SMOOTH);
-    iconic.subOscs.forEach(s => s.osc.frequency.setTargetAtTime(s.f * Math.pow(2, spdNorm * s.oct), now, SMOOTH));
+      //   Layer 1 · Sub
+      setP(iconic, iconic.subBus.gain, smooth(0.06, 0.55, spdNorm) * 0.85 * (icP.sub / 100), now, SMOOTH);
+      iconic.subOscs.forEach(s => setP(iconic, s.osc.frequency, s.f * Math.pow(2, spdNorm * s.oct), now, SMOOTH));
 
-    //   Layer 2 · Core Pad Dm9 / Fmaj7
-    iconic.padBus.gain.setTargetAtTime((icP.pad / 100) * 0.95, now, SMOOTH);
-    const icGlide = Math.pow(2, spdNorm * (icP.glide / 100));
-    const icHarmOpen = smooth(0.18, 0.90, spdNorm) * 0.12;
-    iconic.padVoices.forEach(v => {
-      const open = v.f <= 265 ? 1 : (0.38 + 0.62 * smooth(0.18, 0.85, spdNorm));
-      v.o1.frequency.setTargetAtTime((v.f + v.det * 0.5) * icGlide, now, SMOOTH);
-      v.o2.frequency.setTargetAtTime((v.f - v.det * 0.5) * icGlide, now, SMOOTH);
-      v.o2h.frequency.setTargetAtTime((v.f + v.det * 0.5) * icGlide * 2, now, SMOOTH);
-      v.g.gain.setTargetAtTime(v.a * 0.18 * open, now, SMOOTH);
-      v.gh.gain.setTargetAtTime(icHarmOpen, now, SMOOTH);
-    });
+      //   Layer 2 · Core Pad Dm9 / Fmaj7
+      setP(iconic, iconic.padBus.gain, (icP.pad / 100) * 0.95, now, SMOOTH);
+      const icGlide = Math.pow(2, spdNorm * (icP.glide / 100));
+      const icHarmOpen = smooth(0.18, 0.90, spdNorm) * 0.12;
+      iconic.padVoices.forEach(v => {
+        const open = v.f <= 265 ? 1 : (0.38 + 0.62 * smooth(0.18, 0.85, spdNorm));
+        setP(iconic, v.o1.frequency, (v.f + v.det * 0.5) * icGlide, now, SMOOTH);
+        setP(iconic, v.o2.frequency, (v.f - v.det * 0.5) * icGlide, now, SMOOTH);
+        setP(iconic, v.o2h.frequency, (v.f + v.det * 0.5) * icGlide * 2, now, SMOOTH);
+        setP(iconic, v.g.gain, v.a * 0.18 * open, now, SMOOTH);
+        setP(iconic, v.gh.gain, icHarmOpen, now, SMOOTH);
+      });
 
-    //   Layer 3 · Rising Streaks
-    const icStStart = icP.streakStart / 100;
-    const icStSpan = icP.streakSpan / 100;
-    const icStEnv = smooth(icStStart, Math.min(1, icStStart + 0.70), spdNorm);
-    iconic.streakBus.gain.setTargetAtTime(icP.streak / 100, now, SMOOTH);
-    iconic.streakVoices.forEach(v => {
-      v.osc.frequency.setTargetAtTime(v.f0 * Math.pow(2, spdNorm * icStSpan), now, SMOOTH);
-      v.g.gain.setTargetAtTime(v.a * icStEnv, now, SMOOTH);
-    });
+      //   Layer 3 · Rising Streaks
+      const icStStart = icP.streakStart / 100;
+      const icStSpan = icP.streakSpan / 100;
+      const icStEnv = smooth(icStStart, Math.min(1, icStStart + 0.70), spdNorm);
+      setP(iconic, iconic.streakBus.gain, icP.streak / 100, now, SMOOTH);
+      iconic.streakVoices.forEach(v => {
+        setP(iconic, v.osc.frequency, v.f0 * Math.pow(2, spdNorm * icStSpan), now, SMOOTH);
+        setP(iconic, v.g.gain, v.a * icStEnv, now, SMOOTH);
+      });
+    }
 
   }
 
@@ -1315,7 +1425,12 @@
       esShifting: esOn ? es.shifting : false,
       esCoasting: esOn ? es.coasting : false,
       esWorklet: esOn ? es.worklet : false,
-      esError: es.error || null
+      esError: es.error || null,
+      // v2.17.0 diagnostics: on-demand 01–03 synth lifecycle + AudioParam automation dedupe counters
+      synthsOn: { avas: !!(avas && avas.on), bloom: !!(bloom && bloom.on), iconic: !!(iconic && iconic.on) },
+      liveOscs: (avas ? avas.oscs.length : 0) + (bloom ? bloom.oscs.length : 0) + (iconic ? iconic.oscs.length : 0),
+      paramSets: paramSetCount,
+      paramSkips: paramSkipCount
     };
   }
 

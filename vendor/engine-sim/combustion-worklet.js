@@ -54,6 +54,10 @@
 
 const KNEE_HALF_ORDERS = 48;          // = RADIATION_KNEE_ORDER (24) × 2
 const ONSET_S = 60e-6;                // Gaussian onset time constant
+// v2.17.0: the Gaussian onset (1 − e^−(ts/ONSET_S)²) is exactly 1.0 in double precision once ts > 7 τ
+// (e^−49 ≈ 5e−22), so the exp is only evaluated during the first ~0.42 ms of each pulse. Same numbers,
+// one fewer Math.exp per live pulse-sample in the audio thread (the V8/V-Twin crackle path).
+const ONSET_CUT = 7 * ONSET_S;
 
 class CombustionProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -189,7 +193,7 @@ class CombustionProcessor extends AudioWorkletProcessor {
           this.pool.push(p);
           continue;
         }
-        const on = 1 - Math.exp(-(p.ts * p.ts) / (ONSET_S * ONSET_S));
+        const on = p.ts > ONSET_CUT ? 1 : 1 - Math.exp(-(p.ts * p.ts) / (ONSET_S * ONSET_S));
         acc[p.out] += p.A * on * (1 - Math.exp(-p.a * p.t)) * Math.exp(-p.b * p.t);
         p.t += dphv; p.ts += dts;
       }
