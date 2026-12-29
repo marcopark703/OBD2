@@ -1,17 +1,15 @@
-/* OBD2 Virtual Drive Sound Engine — v2.18.0 (02 Deep Horizon: two-voice thin '삑' idle, upward whisper→Dm9 bloom, quieter idle)
+/* OBD2 Virtual Drive Sound Engine — v2.19.0 (02 Deep Horizon: 0–10 km/h warm low D3+A3 idle, ascending Dm9→Em9→F#m11→Gmaj9→A6/9, airy 100+ top pair, endless jazz/bossa cruise loop, lower-voice decel)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01 & 03; Deep Horizon has its own 62 Hz)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
- * 02 Deep Horizon (preset 'future', v2.16.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
+ * 02 Deep Horizon (preset 'future', v2.19.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
  *    6 voices × dual detune (12 oscillators, choir harmonics 1..7), individual 3.8–5.2 Hz ±5.5c vibrato, and a
- *    THX micro-detune spread that converges with speed (±16c → ±2.4c at 70+ km/h). Root actually moves through
- *    a 5-zone speed chord progression (whisper D3 → Dm9 → B♭maj9 → C6/9 → grand D major 3.5-oct bloom); v0 sub
- *    stays silent at 0–14 km/h and awakens 14→59 km/h; at idle (v2.18.0) only the top two voices A4 + D5
- *    sound as a thin '삑', the other four open 15–30 km/h into the '웅' bloom, and the top 3 peel ×0.22 while coasting. Real-time Ooh ↔ Aah formant crossfade per channel,
- *    cathedral stereo tail (4 cross-fed taps), own 62 Hz HPF. Coasting: steady ±7 km/h / 2.2 s hold or gentle
- *    deceleration 0.8–8 km/h/s → chord target frozen to the anchor; exits on anchor +8 / −10 km/h.
- *    v2.16.0: idle/low-speed trim −7 dB at 0–15 km/h, smoothly gone by 28 km/h (acceleration/cruise/high-speed
- *    levels unchanged); while coasting a 4-step upward-only cruise ladder (5 s per step, base → +9th/6th →
- *    +maj7, every voice rises or holds) resets with a soft gain fade/crossfade — no falling portamento.
+ *    THX micro-detune spread that converges with speed (±16c → ±2.4c at 70+ km/h). Speed climbs an ASCENDING
+ *    chord progression (idle/Dm9 0–35 → Em9 35–60 → F#m11 60–80 → Gmaj9 80–100 → A6/9 100+, every voice rises
+ *    or holds). Idle 0–10 km/h = only the two LOWER voices v0 D3 + v1 A3 (warm, quiet); v2–v5 open 10–24 km/h
+ *    ('웅' bloom); above 100 km/h only the top two float softly (airy Ooh); decel = upper voices cut, lower three
+ *    carry the descending chord. Cruise (steady speed) = endless random jazz/bossa chord loop on the locked zone
+ *    root (every 5 s, never the same twice in a row, no reset dip). Real-time Ooh ↔ Aah formant crossfade per channel,
+ *    cathedral stereo tail (4 cross-fed taps), own 62 Hz HPF.
  * 03 BMW i7 Iconic: 100% pure Web Audio speed-linked synth (Sub + Dm9/Fmaj7 pad + rising streaks)
  *    4 user-tuned marks linearly interpolated over normalized speed (0.10 / 0.50 / 0.85 / 1.00)
  *    → 1600Hz LP → soft tanh waveshaper → out (no recording file)
@@ -89,6 +87,28 @@
  *            raised 7.0 → 8.0 dB (still gone by 28 km/h — ≥30 km/h unchanged) so the standstill idle sits at
  *            ≈ −47.5…−48.7 dBFS. UI, demo curve, presets 01/03–05 and the v2.17.0 audio buffer lifecycle are
  *            untouched.
+ * v2.19.0: driver feedback (2026-12-29 evening, in-car, 02 Deep Horizon):
+ *          - idle 0–10 km/h (was 0–15): only the two LOWER voices v0 D3 + v1 A3 sound (warm open-fifth root pair, no
+ *            bright A4/D5); v2–v5 gated to 0 and open in sequence over 10–24 km/h (BLOOM_IDLE_OPEN). Idle is quieter:
+ *            BLOOM_IDLE_TRIM_DB 8.0 → 15.0 (full ≤ 10 km/h, gone by 24 km/h) + BLOOM_IDLE_GAIN 0.145 / 0.11 → standstill idle
+ *            −50 … −51.5 dBFS RMS at vol 0.7 (v2.18.0 −47.3).
+ *          - chord progression is now truly ascending (every voice rises or holds, cosine-eased MIDI glide, zone arrives
+ *            exactly at its boundary): idle/Dm9 0–35 [50,57,62,65,69,74] → Em9 35–60 [52,59,64,67,71,76] → F#m11
+ *            60–80 [54,61,64,69,71,76] → Gmaj9 80–100 [55,62,66,69,71,78] → A6/9 100+ [57,64,66,71,73,78].
+ *          - high-speed airy layer (BLOOM_AIRY): above 100 km/h the lower 4 voices v0–v3 fade to 0 over 98–112 km/h;
+ *            only the top 2 voices (v4 C#5 + v5 F#5 in A6/9) stay, soft (×0.62) with a closed, warm Ooh formant (0.14).
+ *          - cruise (coasting): the 4-step upward ladder and its ×0.12 loop-reset dip (resetDip/resetFade/resetHold/
+ *            resetBack) are REMOVED — no cutout. Cruise = steady within ±3.5 km/h for 2.2 s; the zone root is locked,
+ *            cruise starts on the zone base chord and every 5 s glides to a random jazz/bossa quality on that root
+ *            (never the same twice in a row; BLOOM_CRUISE_CHORDS: sus4 · 9sus4 · maj9 · 6/9 · m7 · m9 · m11 · dim7 ·
+ *            m7♭5 · 7(9/13)). Cruise peel is gentle now: top 3 ×0.65, lower 3 ×0.88 (was ×0.22 / ×0.70). Cruise exits
+ *            on anchor +8 / −4 km/h, accelerator response ≥ 0.5, decel response ≥ 0.5, hard braking (> 10 km/h/s).
+ *          - 3-state driving response: accel (speed/load/rpm/boost rising) = full 6 voices, +2.5 dB, +20 c, Aah;
+ *            cruise = endless random chord loop on the locked root; decel (speed, load, rpm falling together — downhill
+ *            mismatch still held to ≤20 % via the bSpdFall gate) = upper voices v3–v5 ×(1 − 0.88·decel) (×0.12 at full
+ *            lift-off) while v0–v2 carry the descent, −2.5 dB, −60 c, formant closes ×(1 − 0.85·decel) → Ooh; the chord
+ *            target simply follows the falling speed through the zones (A6/9 → Gmaj9 → F#m11 → Em9 → Dm9 → idle D–A).
+ *          - presets 01/03/04/05, the 22 s demo curve, UI and the v2.17.0 buffer/automation architecture untouched.
  */
 (function (global) {
   'use strict';
@@ -166,26 +186,28 @@
    * [1.0, 0.52, 0.34, 0.22, 0.14, 0.09, 0.06] × 0.55 (disableNormalization) + per-oscillator slow vibrato
    * (3.8–5.2 Hz ±5.5 cents) + slow drift whose spread converges with speed (±16 cents loose whisper at
    * 0 km/h → ±2.4 cents locked choir at 70+ km/h).
-   * Speed-driven 5-zone chord progression (root actually moves via cosine-eased MIDI glide + portamento):
-   *   whisper 0–15  [50,50,57,62,69,74]  D3 D3 A3 D4 A4 D5   (v2.18.0: D-rooted open fifth ≤ Dm9, audible pair v4+v5)
-   *   dm9    15–38  [50,57,62,65,69,74]  D3 A3 D4 F4 A4 D5   (whisper→Dm9 glide: v1 +7, v2 +5, v3 +3, v0/v4/v5 hold)
-   *   bbmaj9 38–60  [46,53,58,62,69,74]  Bb2 F3 Bb3 D4 A4 D5
-   *   c69    60–78  [48,55,60,64,67,74]  C3 G3 C4 E4 G4 D5   (coasting: upper 3 voices ×0.22 ≈ −13 dB peel)
-   *   dmajor 78+    [38,50,57,62,66,74]  D2 D3 A3 D4 F#4 D5  (3.5-octave D major THX bloom)
-   * Per-voice speed opening (gen.py voice_env + v2.18.0 idle gates): at idle only v4 (A4, 0.30) and v5 (D5, 0.22)
-   * sound — the thin '삑' pair. v0 sub awakes 14–59 km/h; v1 baritone, v2 tenor and v3 alto are gated to 0 below
-   * 15 km/h and open in sequence over 15–30 km/h (BLOOM_IDLE_OPEN); from 30 km/h up the envelopes are exactly the
-   * v2.17.0 curves (v2 0.16→40 · v3 0.28→55 · v4 0.30→65 · v5 0.22→75). While coasting the top 3 peel ×0.22
-   * (top_peel = 1 − 0.78×coast) and the lower 3 ×0.70 (mid_peel = 1 − 0.30×coast).
+   * v2.19.0 speed-driven ASCENDING 5-zone chord progression (every voice rises or holds, cosine-eased MIDI glide;
+   * each zone arrives exactly at its boundary 35 / 60 / 80 / 100 km/h):
+   *   idle 0–10    [50,57,62,65,69,74]  D3 A3 D4 F4 A4 D5   (only v0 D3 + v1 A3 audible = warm low open fifth)
+   *   dm9    10–35 [50,57,62,65,69,74]  D3 A3 D4 F4 A4 D5   (v2–v5 gates open in sequence 10→24 km/h)
+   *   em9    35–60 [52,59,64,67,71,76]  E3 B3 E4 G4 B4 E5   (+2 on every voice)
+   *   fsm11  60–80 [54,61,64,69,71,76]  F#3 C#4 E4 A4 B4 E5 (+2, +2, 0, +2, 0, 0)
+   *   gmaj9  80–100[55,62,66,69,71,78]  G3 D4 F#4 A4 B4 F#5 (+1, +1, +2, 0, 0, +2)
+   *   a69    100+  [57,64,66,71,73,78]  A3 E4 F#4 B4 C#5 F#5 (+2, +2, 0, +2, +2, 0)
+   * Per-voice envelopes: at idle (0–10 km/h) only v0 D3 (0.24 × 0.145) and v1 A3 (0.22 × 0.11) sound and the
+   * other four voices are gated to 0; they open in sequence over 10–24 km/h (BLOOM_IDLE_OPEN); v0/v1 rise from the idle
+   * level to full by 56 km/h. While cruising the top 3 peel ×0.65 and the lower 3 ×0.88 (gentle). While decelerating
+   * the upper 3 (v3–v5) are cut ×(1 − 0.88·decel). Above 100 km/h (98–112 blend) the lower 4 fade to 0 and only the top
+   * two (v4, v5) stay, soft (×0.62) with a closed Ooh formant.
    * Real-time formant crossfade per channel: Ooh (LPF 560·0.90 + BP 900 Q3.5·0.32) ↔ Aah (LPF 880·0.72
-   * + BP 1050 Q2.2·0.62 + BP 2200 Q3.5·0.25), openAmt = clamp(0.12 + 0.88·clamp(spd/90)·(1 − 0.65·coast)).
+   * + BP 1050 Q2.2·0.62 + BP 2200 Q3.5·0.25).
    * → dry ×0.76 + cathedral stereo tail ×0.40 (4 parallel cross-fed delay taps L/R) → 4th-order 62 Hz HPF
-   *   (own HPF → master, bypassing the global 72 Hz HPF so the D2 73.4 Hz bloom stays intact).
-   * Coasting detection: steady hold within ±7 km/h for 2.2 s (demo enters at ~6.8 s inside the 60 km/h
-   * hold) OR gentle deceleration 0.8–8 km/h/s for 1.0 s above 20 km/h; smoothed like gen.py (τ 0.85 s
-   * rise / 0.42 s fall); exits on anchor +8 / −10 km/h, hard braking or below 10 km/h.
-   * v2.16.0: idle/low-speed trim −7 dB (0–15 km/h, gone by 28 km/h) + coasting 4-step upward-only cruise
-   * ladder (BLOOM_CRUISE_LADDER, 5 s per step, soft-fade loop reset).
+   *   (own HPF → master, bypassing the global 72 Hz HPF).
+   * Cruise detection (v2.19.0): speed steady within ±3.5 km/h for 2.2 s → cruise (anchor frozen, zone root locked);
+   * exits on anchor +8 / anchor −4 km/h, accelerator response ≥ 0.5, decel response ≥ 0.5, hard braking, < 2 km/h.
+   * During cruise the chord is a random jazz/bossa quality on the locked root, changed every 5 s (BLOOM_CRUISE_CHORDS).
+   * v2.19.0: the old 4-step ladder + ×0.12 loop-reset fade (BLOOM_CRUISE_LADDER / resetDip / resetFade / resetHold /
+   * resetBack) is fully removed — no cutout, no silence gap.
    */
   const BLOOM_VOICE_PANS = [-0.15, -0.50, 0.45, -0.70, 0.72, 0.20];
   const BLOOM_BASE_GAINS = [0.24, 0.22, 0.17, 0.14, 0.12, 0.09];
@@ -199,30 +221,59 @@
   const BLOOM_SPREAD_CENTS = 16.0;                 // ±16c loose whisper at 0 km/h
   const BLOOM_SPREAD_LOCK = 0.85;                  // → ±2.4c locked choir at 70+ km/h
   const BLOOM_SPREAD_REF = 70;
-  /* v2.18.0 Deep Horizon idle: the driver heard the idle whisper sitting higher than the 10–20 km/h sound
-   * ("아이들링 상태에서의 음이 시작 단계인 10·20 km/h 때보다 높아") and heard the notes fall on departure.
-   * whisper is now a D-rooted open fifth [50,50,57,62,69,74] where every voice is ≤ the Dm9 voice above it,
-   * and only the top two voices v4 A4 + v5 D5 sound at idle. v1–v3 open in sequence over BLOOM_IDLE_OPEN so
-   * the low body swells in after the thin '삑'; at 30 km/h and above the envelopes equal v2.17.0.
+  /* v2.19.0 Deep Horizon idle (driver 2026-12-29 evening, in-car): "아이들. 0-10km까지로. 위쪽으로 두개로 줄인것.
+   * 아랫쪽으로 두개로 줄여주고, 고음 아이들 귀아파. 약간 더 줄여줘."
+   * Idle is now 0–10 km/h (BLOOM_IDLE_TRIM_FULL = 10) and sounds only the two LOWER voices v0 D3 + v1 A3 (a warm
+   * open fifth) — the bright top pair A4/D5 is silent at idle. The remaining four voices v2–v5 are gated to 0 at idle
+   * and open in sequence over 10–24 km/h (BLOOM_IDLE_OPEN) so the full chord swells in above 10 km/h.
+   * Idle level: −50 … −51.5 dBFS RMS at vol 0.7 (v2.18.0 −47.3): BLOOM_IDLE_TRIM_DB 15 dB + BLOOM_IDLE_GAIN 0.145 / 0.11.
    */
-  const BLOOM_IDLE_OPEN = [                        // v2.18.0 idle gate [from, to] km/h for v1..v3 (v0 = bBass 14→59)
-    null,
-    [15, 26],                                      // v1 baritone  (0.04 + 0.96·bBass) × gate
-    [16.5, 28],                                    // v2 tenor     (0.16 + 0.84·spd/40) × gate
-    [18, 30]                                       // v3 alto      (0.28 + 0.72·spd/55) × gate
+  const BLOOM_IDLE_OPEN = [                        // v2.19.0 idle gate [from, to] km/h for v2..v5 (v0/v1 = idle low pair)
+    null,                                          // v0 D3 — idle root (always open)
+    null,                                          // v1 A3 — idle fifth (always open)
+    [10, 17],                                      // v2 D4/tenor   : 0 at ≤10 km/h, opens 10→17
+    [12, 19],                                      // v3 F4/alto    : opens 12→19
+    [14, 21],                                      // v4 A4/soprano : opens 14→21
+    [16, 24]                                       // v5 D5/descant : opens 16→24
   ];
+  const BLOOM_IDLE_GAIN = 0.145;                   // v0 D3 level factor at idle (env = BLOOM_BASE_GAINS × factor) → 1 by 56 km/h
+  const BLOOM_IDLE_GAIN_V1 = 0.11;                 // v1 A3 slightly softer than the root → less 440 Hz harmonic beat, warmer fifth
+  const BLOOM_IDLE_RISE_END = 56;                  // km/h — v0/v1 reach their full envelope here
+  const BLOOM_IDLE_RISE_POW = 1.6;                 // v0/v1 speed-rise curve exponent
+  /* v2.19.0 ASCENDING chord progression — every voice only rises or holds from idle to 100+ km/h (cosine-eased MIDI
+   * glide between keys; every zone arrives exactly at its boundary 35 / 60 / 80 / 100 km/h). v2.18.0's non-monotonic
+   * keys (B♭maj9 dropping to 46, D major dropping to 38) are gone. */
   const BLOOM_CHORD_KEYS = [                       // [speed km/h, 6 MIDI voices] — cosine-eased MIDI glide
-    [0,   [50, 50, 57, 62, 69, 74]],               // whisper  (0–15) v2.18.0 D-rooted open fifth
-    [12,  [50, 50, 57, 62, 69, 74]],
-    [18,  [50, 57, 62, 65, 69, 74]],               // Dm9      (15–38)
-    [33,  [50, 57, 62, 65, 69, 74]],
-    [39,  [46, 53, 58, 62, 69, 74]],               // Bbmaj9   (38–60)
-    [54,  [46, 53, 58, 62, 69, 74]],
-    [60,  [48, 55, 60, 64, 67, 74]],               // C6/9     (60–78)
-    [78,  [48, 55, 60, 64, 67, 74]],
-    [86,  [38, 50, 57, 62, 66, 74]],               // D major  (78+)
-    [110, [38, 50, 57, 62, 66, 74]]
+    [0,   [50, 57, 62, 65, 69, 74]],               // Dm9  (idle 0–10: only v0 D3 + v1 A3 audible)
+    [31,  [50, 57, 62, 65, 69, 74]],
+    [35,  [52, 59, 64, 67, 71, 76]],               // Em9     (35–60)
+    [56,  [52, 59, 64, 67, 71, 76]],
+    [60,  [54, 61, 64, 69, 71, 76]],               // F#m11   (60–80)
+    [76,  [54, 61, 64, 69, 71, 76]],
+    [80,  [55, 62, 66, 69, 71, 78]],               // Gmaj9   (80–100)
+    [96,  [55, 62, 66, 69, 71, 78]],
+    [100, [57, 64, 66, 71, 73, 78]],               // A6/9    (100+)
+    [130, [57, 64, 66, 71, 73, 78]]
   ];
+  const BLOOM_ZONES = [                            // v2.19.0 zone roots + base voicings as semitone offsets from the root
+    { name: 'dm9',   root: 50, base: [0, 7, 12, 15, 19, 24] },   // Dm9   D3 A3 D4 F4 A4 D5
+    { name: 'em9',   root: 52, base: [0, 7, 12, 15, 19, 24] },   // Em9   E3 B3 E4 G4 B4 E5
+    { name: 'fsm11', root: 54, base: [0, 7, 10, 15, 17, 22] },   // F#m11 F#3 C#4 E4 A4 B4 E5
+    { name: 'gmaj9', root: 55, base: [0, 7, 11, 14, 16, 23] },   // Gmaj9 G3 D4 F#4 A4 B4 F#5
+    { name: 'a69',   root: 57, base: [0, 7, 9, 14, 16, 21] }     // A6/9  A3 E4 F#4 B4 C#5 F#5
+  ];
+  const BLOOM_ZONE_EDGE = [33, 58, 78, 98];        // km/h — zone midpoints (chord bridges 31–35 / 56–60 / 76–80 / 96–100)
+  function bloomZoneIdx(spd) {
+    if (spd < BLOOM_ZONE_EDGE[0]) return 0;
+    if (spd < BLOOM_ZONE_EDGE[1]) return 1;
+    if (spd < BLOOM_ZONE_EDGE[2]) return 2;
+    if (spd < BLOOM_ZONE_EDGE[3]) return 3;
+    return 4;
+  }
+  function bloomZoneName(spd) {
+    if (spd < 10) return 'idle';
+    return BLOOM_ZONES[bloomZoneIdx(spd)].name;
+  }
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
   function bloomMidiAt(spd) {
     const K = BLOOM_CHORD_KEYS;
@@ -239,13 +290,6 @@
     }
     return end[1];
   }
-  function bloomZoneName(spd) {
-    if (spd < 15) return 'whisper';
-    if (spd < 36) return 'dm9';
-    if (spd < 57) return 'bbmaj9';
-    if (spd < 82) return 'c69';
-    return 'dmajor';
-  }
   const BLOOM_FORMANT = {
     oohLpf: 560, oohLpfGain: 0.90, oohBp: 900, oohBpQ: 3.5, oohBpGain: 0.32,
     aahLpf: 880, aahLpfGain: 0.72,
@@ -260,93 +304,109 @@
   const BLOOM_MIX = { dry: 0.76, wet: 0.40, hp: 62 };
   const BLOOM_GLIDE = 0.25;      // portamento time constant (s) for chord glide + voice envelope
   const BLOOM_CRUISE = {
-    band: 7, hold: 2.2, up: 8, down: 10,          // steady hold → coast; exit on anchor +8 / −10 km/h
-    decelMin: 0.8, decelMax: 8.0, decelHold: 1.0, decelWindow: 0.55,   // gentle deceleration (km/h per s)
+    band: 3.5, hold: 2.2, up: 8, down: 4,         // v2.19.0 cruise: steady within ±3.5 km/h for 2.2 s; exit on anchor +8 (accel) / −4 (decel)
+    histWin: 0.70, hardBrake: 10.0,               // rolling speed window (s) · km/h/s — harder braking exits cruise
     coastUpTau: 0.85, coastDownTau: 0.42,         // gen.py exp_smooth rise / fall time constants
-    peelTop: 0.78, peelMid: 0.30,                 // top_peel = 1 − 0.78×coast (×0.22 ≈ −13.1 dB), mid_peel = 1 − 0.30×coast
-    step: 5.0,                                    // v2.16.0 cruise ladder: seconds per upward step
-    resetDip: 0.12, resetFade: 0.6, resetHold: 1.0, resetBack: 3.0   // loop reset: fade to ×0.12 (−18.4 dB), re-voice under the dip, swell back
+    peelTop: 0.35, peelMid: 0.12,                 // v2.19.0 gentle peel: top 3 ×0.65 (−3.7 dB), lower 3 ×0.88 (−1.1 dB)
+    step: 5.0,                                    // v2.19.0 cruise random chord: seconds per chord change
+    pool: 11                                      // base + 10 jazz/bossa qualities (pick 0 = zone base chord)
   };
-  /* v2.16.0 Deep Horizon cruise variation (restored v2.12.1 rule inside the THX choir): the user's rule is
-   * "항속 때 주는 변주가 음이 떨어지는 음이면 속도가 떨어지는 느낌이 난다. 떨어지지 않는 음으로 계속
-   * 변화를 주고 싶다." Each zone has 4 steps of SEMITONE OFFSETS added to the frozen anchor chord; every
-   * offset is ≥ 0 and non-decreasing per voice, so no voice ever glides down. Step 0 = base chord, then
-   * upper tensions open, 5 s per step. At the top the loop resets with the soft gain fade/crossfade above
-   * (pitch re-tunes under −18 dB, never a falling glide). Works for every zone (any coasting speed uses the
-   * zone chord at its anchor).
-   * v2.18.0: while coasting the top 3 voices (v3–v5) peel ×0.22 (−13.1 dB), so the old v4/v5-only offsets were
-   * nearly inaudible — the driver heard "코스팅할 때 거의 계속 같은 음이 계속되게 나온다 … 지루하다. 뭐가 변하지?".
-   * The ladder now rides the two loudest mid voices that stay at ×0.70 during coast, v1 (baritone) + v2 (tenor):
-   * a parallel-fourth quartal climb lifting both voices +2, +3, +2 semitones per step (cumulative +2 / +5 / +7
-   * = a perfect fifth), every offset ≥ 0 and per-voice non-decreasing:
-   *   dm9     [50,57,62,65,69,74] → v1,v2 +2 (B3 E4) → +5 (D4 G4) → +7 (E4 A4)
-   *   bbmaj9  [46,53,58,62,69,74] → +2 (G3 C4) → +5 (Bb3 Eb4) → +7 (C4 F4)
-   *   c69     [48,55,60,64,67,74] → +2 (A3 D4) → +5 (C4 F4) → +7 (D4 G4)
-   *   dmajor  [38,50,57,62,66,74] → +2 (E3 B3) → +5 (G3 D4) → +7 (A3 E4)
-   * whisper (0–15 km/h) sounds only v4+v5 because of the v2.18.0 idle gates, so its ladder keeps the offsets on
-   * those two voices (v5 +2 → v4/v5 +2 → v4/v5 +5); the coast peel itself fades out below 30 km/h
-   * (bPeelAmt = smooth(15, 30, spd)) so the creep-speed coast keeps the thin pair audible under the variation.
+  /* v2.19.0 cruise (coasting) variation — endless jazz/bossa random chord loop on the locked zone root
+   * (driver 2026-12-29 evening): "항속모드 조건이 생기면 그구간의 코드부터 같은코드의 디미니쉬, 사우스포, 여러 코드들이
+   * 랜덤으로 나오면 좋겠어. … 재즈코드나 삼바코드나 그런데서 영감을 얻어와서 … 마지막버전에 항속시 코드가 돌다가
+   * 세번째코드인가? 나오고 뚝 끊겨."
+   * While cruising the zone root is locked (v0 always the root). Every BLOOM_CRUISE.step (5 s) a new quality is picked
+   * at random from this pool — never the same quality twice in a row — and the choir glides to it (τ 0.25 s). The pool
+   * is the zone's own base chord (pick 0) plus 10 bossa/jazz colors built on the same root as 6-voice semitone offsets
+   * (v0 = root, warm register 0..24), valid for ANY root:
+   *   sus4 R 4 5 R 11 5 · 9sus4 R 5 b7 9 11 5 · maj9 R 5 maj7 9 3 5 · 6/9 R 6 9 3 5 6 · m7 R b3 5 b7 b3 5 ·
+   *   m9 R 5 b7 9 b3 5 · m11 R 5 b7 b3 11 5 · dim7 R b3 b5 bb7 b3 b5 · m7♭5 R b3 b5 b7 b3 b5 · 7(9/13) R 5 b7 9 3 13
+   * The v2.16.0 4-step upward ladder and its ×0.12 (−18.4 dB) loop-reset dip (resetDip / resetFade / resetHold /
+   * resetBack) are removed — no cutout, no silence gap, no falling portamento.
    */
-  const BLOOM_CRUISE_LADDER = {
-    whisper: [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 2], [0, 0, 0, 0, 2, 2], [0, 0, 0, 0, 5, 5]],
-    dm9:     [[0, 0, 0, 0, 0, 0], [0, 2, 2, 0, 0, 0], [0, 5, 5, 0, 0, 0], [0, 7, 7, 0, 0, 0]],
-    bbmaj9:  [[0, 0, 0, 0, 0, 0], [0, 2, 2, 0, 0, 0], [0, 5, 5, 0, 0, 0], [0, 7, 7, 0, 0, 0]],
-    c69:     [[0, 0, 0, 0, 0, 0], [0, 2, 2, 0, 0, 0], [0, 5, 5, 0, 0, 0], [0, 7, 7, 0, 0, 0]],
-    dmajor:  [[0, 0, 0, 0, 0, 0], [0, 2, 2, 0, 0, 0], [0, 5, 5, 0, 0, 0], [0, 7, 7, 0, 0, 0]]
-  };
-  const BLOOM_CRUISE_LADDER_TOP = 3;               // last ladder index (4 steps: 0..3)
-  // Output calibration (measured in Chromium at vol 0.7 → master ×0.392): the choir's native level spans
-  // ~17 dB from the thin idle whisper to the high-speed warp, so a +4.2 dB master trim is combined with a
-  // low-speed make-up lift (+8.3 dB at 0 km/h, gone above 55 km/h). In v2.15.0 that put the idle whisper at
-  // −32 ~ −36 dBFS while acceleration / high-speed warp / C6/9 coast landed in −24 ~ −29 dBFS. v2.16.0 adds
-  // the −7 dB idle trim below → idle lands around −41 dBFS; acceleration/coast/high-speed are unchanged.
+  const BLOOM_CRUISE_CHORDS = [
+    { name: 'sus4',  off: [0, 5, 7, 12, 17, 19] },   // D: D3 G3 A3 D4 G4 A4
+    { name: '9sus4', off: [0, 7, 10, 14, 17, 19] },  // D: D3 A3 C4 E4 G4 A4
+    { name: 'maj9',  off: [0, 7, 11, 14, 16, 19] },  // D: D3 A3 C#4 E4 F#4 A4
+    { name: '6/9',   off: [0, 9, 14, 16, 19, 21] },  // D: D3 B3 E4 F#4 A4 B4
+    { name: 'm7',    off: [0, 3, 7, 10, 15, 19] },   // D: D3 F3 A3 C4 F4 A4
+    { name: 'm9',    off: [0, 7, 10, 14, 15, 19] },  // D: D3 A3 C4 E4 F4 A4
+    { name: 'm11',   off: [0, 7, 10, 15, 17, 19] },  // D: D3 A3 C4 F4 G4 A4
+    { name: 'dim7',  off: [0, 3, 6, 9, 15, 18] },    // D: D3 F3 Ab3 B3 F4 Ab4
+    { name: 'm7b5',  off: [0, 3, 6, 10, 15, 18] },   // D: D3 F3 Ab3 C4 F4 Ab4
+    { name: '9/13',  off: [0, 7, 10, 14, 16, 21] }   // D: D3 A3 C4 E4 F#4 B4
+  ];
+  function bloomCruiseChord(zoneIdx, pick) {        // pick 0 = zone base chord, 1..10 = BLOOM_CRUISE_CHORDS[pick−1]
+    const z = BLOOM_ZONES[zoneIdx];
+    if (pick <= 0) return z.base.map(o => z.root + o);
+    return BLOOM_CRUISE_CHORDS[pick - 1].off.map(o => z.root + o);
+  }
+  function bloomCruiseName(pick) { return pick <= 0 ? 'base' : BLOOM_CRUISE_CHORDS[pick - 1].name; }
+  // v2.19.0: cruise random source — production Math.random; swappable for deterministic verification (VirtualDriveSound._setCruiseRng)
+  let bloomCruiseRng = Math.random;
+  function bloomCruisePick(cur) {
+    let p = Math.floor(bloomCruiseRng() * (BLOOM_CRUISE.pool - 1));       // 0 .. pool − 2
+    if (p >= cur) p += 1;                                                 // skip the current quality → never repeat
+    return p;
+  }
+  // Output calibration (measured in Chromium at vol 0.7 → master ×0.392): +4.2 dB master trim + low-speed make-up lift
+  // (+8.3 dB at 0 km/h, gone above 55 km/h) + idle trim (v2.19.0: −11 dB at 0–10 km/h, gone by 24 km/h).
   const BLOOM_OUT = 1.62;             // +4.2 dB master trim
   const BLOOM_LOW_LIFT_DB = 8.3;       // low-speed make-up (dB)
   const BLOOM_LOW_LIFT_REF = 55;       // km/h — make-up fades to 0 here
-  // v2.16.0: driver feedback from the first real-car listen — "출발 전에 시동 켜고 눌렀을 때 출발하지 않은
-  // 아이들링 상태에서 소리가 조금 커. 윙 하는 소리가 굉장히 크고." The v2.15.0 low-speed make-up lifted
-  // 0 km/h by +8.3 dB, so the idle whisper landed around −34 dBFS. A −7.0 dB idle/low-speed trim is now
-  // applied on top, full strength at 0–15 km/h and smoothly gone by 28 km/h, so acceleration / coast /
-  // high-speed levels are exactly as calibrated in v2.15.0. Idle stays audible (≈ −41 dBFS RMS at vol 0.7,
-  // about half the previous amplitude), never muted.
-  // v2.18.0: the 2-voice idle starts from the same −7 dB trim; with four voices gated out it landed at
-  // ≈ −46.4…−47.7 dBFS (beating swing), so the trim was raised to 8.0 dB to centre the standstill idle at
-  // ≈ −47.5…−48.7 dBFS at vol 0.7 (driver: "조금 더 조용하게"). Still gone by 28 km/h — ≥30 km/h unchanged.
-  const BLOOM_IDLE_TRIM_DB = 8.0;      // idle/low-speed trim (dB, negative gain)
-  const BLOOM_IDLE_TRIM_FULL = 15;     // km/h — full trim up to here
-  const BLOOM_IDLE_TRIM_END = 28;      // km/h — trim fully gone from here
-  /* v2.18.0 Deep Horizon drive-feel response (driver 2026-12-29: "엑셀을 밟았을 때 볼륨이 살짝 커지면 내가
-   * 가속이 되고 있구나를 음 높이와 함께 … 급격한 속도 상승 구간과 속도 하락 구간에 적용" · "바를 띄웠을 때
-   * 로드도 내려갈 것이며 RPM도 내려갈 거잖아. 그리고 속도도 같이 내려가면 … 피음하고 내려가는 느낌" ·
-   * "올라갈 때는 속도가 증가할 때는.") — a short-term, symmetric driving response layered on the choir,
-   * separate from the upward-only cruise ladder (which still never descends):
-   *   accelerate (speed↑ + load↑ + rpm↑): out gain +2.5 dB, detune bend +20 cents, formant opens +0.10 (Aah)
-   *   lift/brake  (speed↓ + load↓ + rpm↓): out gain −2.5 dB, detune bend −60 cents ('피…' downward glide),
-   *               formant closes −0.18 (Ooh); held to ≤ 20 % when speed is not also falling (downhill).
-   * Fast attack / slow release (A τ0.12 s · release τ0.90 s / D τ0.18 s · release τ0.70 s). Inputs are
-   * short-window slopes of speed/rpm (0.35 s) and load/boost (0.80 s) from setTelemetry(rpm, load, boost,
-   * speed) while the OBD feed is fresh; the sound demo (demoTimer) gets no telemetry and falls back to the
-   * speed slope alone. Steady cruise → 0 response (no extra automation; ladder variation unchanged).
+  // v2.19.0: idle is quieter (driver: "고음 아이들 귀아파. 약간 더 줄여줘"): trim 8.0 → 15.0 dB, full only up to 10 km/h and
+  // gone by 24 km/h; together with the low pair (v0 D3 × 0.145 + v1 A3 × 0.11) the standstill idle lands at
+  // ≈ −50 … −51.5 dBFS RMS at vol 0.7 (v2.18.0 was −47.3).
+  const BLOOM_IDLE_TRIM_DB = 15.0;     // idle/low-speed trim (dB, negative gain)
+  const BLOOM_IDLE_TRIM_FULL = 10;     // km/h — full trim up to here (idle 0–10 km/h)
+  const BLOOM_IDLE_TRIM_END = 24;      // km/h — trim fully gone from here
+  /* v2.19.0 high-speed airy layer (driver: "100킬로 이상은 위에 2개만 작은소리로 줄여놓을까?") — above 100 km/h the
+   * lower four voices (v0–v3) fade smoothly to 0 over 98–112 km/h and only the top two voices (v4, v5 = C#5 + F#5 in
+   * the A6/9 zone) remain: softer (×topTrim), floating with a closed, warm Ooh formant (openness → openTo) so they
+   * stay airy and weightless at highway speed, never ear-piercing. The cruise peel relaxes to 0 inside the airy zone.
+   */
+  const BLOOM_AIRY = {
+    from: 98, to: 112,          // km/h — airy blend window (0 below 98, 1 at 112+)
+    lowCut: 1.0,                // v0–v3 → ×(1 − 1.0·airy) = 0
+    topTrim: 0.62,              // v4–v5 level factor at full airy
+    openTo: 0.14                // formant openness at full airy (Ooh floor 0.12)
+  };
+  /* v2.18.0 / v2.19.0 Deep Horizon drive-feel response (3-state Accel / Cruise / Decel):
+   *   accelerate (speed↑ + load↑ + rpm↑): full 6 voices, out gain +2.5 dB, detune bend +20 cents, formant opens +0.10 (Aah)
+   *   cruise (steady speed → coast): endless jazz/bossa random chord loop on the locked root, no dip/cutout
+   *   lift/brake (accelerator off: speed↓ + load low/falling + rpm↓): upper voices v3–v5 ×(1 − 0.88·decel) = ×0.12
+   *        (v0–v2 carry the descent), out gain −2.5 dB, detune bend −60 cents, formant closes ×(1 − 0.85·decel) → Ooh;
+   *        held to ≤ 20 % when speed is not also falling (downhill) — the OBD decel gate bSpdFall = clamp(−Δv/1.5, 0, 1)
+   *        is 0 on a steady downhill. v2.19.0: a real lift-off (load low/fast-falling + speed falling 1–4 km/h/s) already
+   *        engages the full state; steady cruise gives zero response.
+   * Short-window slopes: speed/rpm 0.35 s, load/boost 0.80 s from setTelemetry(rpm, load, boost, speed) while fresh;
+   * the sound demo (no telemetry) falls back to the speed slope. Steady cruise → zero response (no automation).
    */
   const BLOOM_DRIVE = {
     accelDb: 2.5, decelDb: 2.5,          // output gain response (dB) — symmetric accel / decel strength
     accelBend: 20, decelBend: 60,        // detune bend (cents) added to all 12 oscillators
-    accelOpen: 0.10, decelOpen: 0.18,    // formant open shift (Aah ↔ Ooh)
+    accelOpen: 0.10, decelClose: 0.85,   // accel: formant +0.10; decel: openness ×(1 − 0.85·decel) → Ooh
+    decelUpperCut: 0.88,                 // decel: upper voices v3–v5 ×(1 − 0.88·decel) = ×0.12 at full lift-off
     accelOn: 2.0, accelFull: 10,         // km/h/s speed-slope ramp (acceleration)
-    decelOn: 0.8, decelFull: 8,          // km/h/s speed-slope ramp (deceleration)
-    loadFull: 40, rpmFull: 900,          // %/s and rpm/s slope ramp (boost uses 0.5 bar/s in code)
+    decelOn: 0.4, decelFull: 4.0,        // km/h/s speed-slope ramp (deceleration: lifting off at 1–4 km/h/s already responds)
+    spdFallFull: 1.5,                    // km/h/s — "speed is falling" gate for OBD decel (downhill steady → 0 → ≤20 %)
+    loadFull: 15, rpmFull: 400,          // %/s and rpm/s slope ramp (v2.19.0: a real lift-off drops load 15–50 %/s, rpm 200–600/s)
+    boostFull: 0.25,                     // bar/s slope ramp
+    loadLowRef: 30, loadLowSpan: 20,     // % — "throttle shut" load level: ≤ 10 % → 1, ≥ 30 % → 0 (only while speed is falling)
     attA: 0.12, relA: 0.90, attD: 0.18, relD: 0.70,   // attack / release time constants (s)
+    accelExit: 0.5, decelExit: 0.5,      // cruise exits when the accelerator / brake response crosses this
     telStale: 1.5                        // s — OBD telemetry considered fresh for this long
   };
 
-  // Live coasting state machine + telemetry for Deep Horizon (02)
+  // Live cruise / drive-feel state for Deep Horizon (02)
   const bloomLive = {
     coast: false, coastMode: '', stableRef: 0, stableSince: null, anchor: 0,
-    decelSince: null, hist: [], coastSm: 0, lastT: 0,
-    chord: 'whisper', midis: [50, 50, 57, 62, 69, 74], open: 0.12, spread: BLOOM_SPREAD_CENTS,
+    hist: [], coastSm: 0, lastT: 0,
+    chord: 'idle', midis: [50, 57, 62, 65, 69, 74], open: 0.12, spread: BLOOM_SPREAD_CENTS,
     env: [0, 0, 0, 0, 0, 0],
-    ladder: 0, ladderAt: 0, resetAt: 0, ladderGain: 1,    // v2.16.0 cruise ladder state
-    accelSm: 0, decelSm: 0, bend: 0, driveDb: 0, driveSrc: '', obdHist: []   // v2.18.0 drive-feel response state
+    varPick: 0, varAt: 0, varName: 'base', coastZone: -1,   // v2.19.0 cruise random chord state
+    airy: 0, decCut: 1,                                     // v2.19.0 high-speed airy blend · decel upper-voice factor
+    accelSm: 0, decelSm: 0, bend: 0, driveDb: 0, driveSrc: '', obdHist: [], dbg: null   // v2.18.0 drive-feel response state
   };
 
   /* ══ 04 Muscle V8 · 05 Harley V-Twin — Engine_Sim virtual drivetrain adapter (v2.14.0) ══════════
@@ -571,15 +631,16 @@
 
   /* 02 Deep Horizon — THX-inspired real-time choir bloom engine (v2.15.0, see constants above) */
   function buildBloom() {
-    // v2.17.0: a freshly built choir starts from a clean coast/ladder state (the state machine only runs
+    // v2.17.0: a freshly built choir starts from a clean cruise/random-chord state (the state machine only runs
     // while this preset is selected, so a previous session's anchor/coast must not leak in).
     bloomLive.coast = false; bloomLive.coastMode = ''; bloomLive.stableRef = 0; bloomLive.stableSince = null;
-    bloomLive.anchor = 0; bloomLive.decelSince = null; bloomLive.hist = []; bloomLive.coastSm = 0; bloomLive.lastT = 0;
-    bloomLive.chord = 'whisper'; bloomLive.midis = [50, 50, 57, 62, 69, 74]; bloomLive.open = 0.12;
+    bloomLive.anchor = 0; bloomLive.hist = []; bloomLive.coastSm = 0; bloomLive.lastT = 0;
+    bloomLive.chord = 'idle'; bloomLive.midis = [50, 57, 62, 65, 69, 74]; bloomLive.open = 0.12;
     bloomLive.spread = BLOOM_SPREAD_CENTS; bloomLive.env = [0, 0, 0, 0, 0, 0];
-    bloomLive.ladder = 0; bloomLive.ladderAt = 0; bloomLive.resetAt = 0; bloomLive.ladderGain = 1;
+    bloomLive.varPick = 0; bloomLive.varAt = 0; bloomLive.varName = 'base'; bloomLive.coastZone = -1;
+    bloomLive.airy = 0; bloomLive.decCut = 1;
     bloomLive.accelSm = 0; bloomLive.decelSm = 0; bloomLive.bend = 0; bloomLive.driveDb = 0;
-    bloomLive.driveSrc = ''; bloomLive.obdHist = [];
+    bloomLive.driveSrc = ''; bloomLive.obdHist = []; bloomLive.dbg = null;
     const oscs = [];                                   // v2.17.0: every oscillator, for stop() on release
     // v2.15.0: the choir carries its own 4th-order 62 Hz HPF and feeds master directly, bypassing the
     // global 72 Hz HPF so the D2 (73.4 Hz) THX bloom is not shaved off.
@@ -1146,79 +1207,24 @@
       setP(avas, avas.out.gain, env * 0.34, now, SMOOTH);
     }
 
-    // 02 Deep Horizon — THX choir bloom (v2.15.0): speed-driven 5-zone chord progression + coasting peel-back
-    //   coast enter: speed held within ±7 km/h for 2.2 s (demo → ~6.8 s inside the 60 km/h hold) OR gentle
-    //                deceleration 0.8–8 km/h/s for 1.0 s above 20 km/h; anchor = speed at entry
-    //   coast hold : chord target frozen to the anchor speed · upper 3 voices ×0.22 (−13.1 dB) + lower 3 ×0.70
-    //                warm hum · formant leans back toward Ooh · choir spread relaxes
-    //   coast exit : anchor +8 km/h (re-accelerate) / steady anchor −10 km/h / hard braking / < 10 km/h
+    // 02 Deep Horizon — THX choir bloom (v2.19.0): ascending 5-zone progression (Dm9 → Em9 → F#m11 → Gmaj9 → A6/9),
+    //   idle 0–10 km/h low pair D3+A3 only, 100+ km/h airy top pair only, cruise random jazz/bossa chord loop,
+    //   accel / cruise / decel driving response.
+    //   cruise enter: speed held within ±3.5 km/h for 2.2 s → anchor = speed at entry, zone root locked
+    //   cruise hold : chord root frozen to the zone root · every 5 s a random jazz/bossa quality (never twice in a row)
+    //                 glides in (τ 0.25 s) — no ladder, no reset dip · gentle peel (top 3 ×0.65, lower 3 ×0.88) · Ooh lean
+    //   cruise exit : anchor +8 / anchor −4 km/h · accelerator response ≥ 0.5 · decel response ≥ 0.5 · hard braking
     if (bloom && bloom.on) {
     const bT = performance.now() / 1000;
     const bDt = bloomLive.lastT ? clamp(bT - bloomLive.lastT, 0.005, 0.25) : 0.04;
     bloomLive.lastT = bT;
 
-    // rolling ~0.55 s speed window → deceleration rate (km/h per s, positive = slowing down)
+    // rolling ~0.70 s speed window → deceleration rate (km/h per s, positive = slowing down)
     const bHist = bloomLive.hist;
     bHist.push([bT, spd]);
-    while (bHist.length > 2 && bT - bHist[0][0] > BLOOM_CRUISE.decelWindow + 0.15) bHist.shift();
+    while (bHist.length > 2 && bT - bHist[0][0] > BLOOM_CRUISE.histWin) bHist.shift();
     const bSpan = bT - bHist[0][0];
     const bDecel = bSpan >= 0.3 ? (bHist[0][1] - spd) / bSpan : 0;
-
-    if (spd < 2) {
-      bloomLive.coast = false; bloomLive.coastMode = '';
-      bloomLive.stableRef = 0; bloomLive.stableSince = null; bloomLive.anchor = 0;
-      bloomLive.decelSince = null;
-    } else if (!bloomLive.coast) {
-      // (a) steady hold: speed stayed within ±7 km/h of the tracked reference for `hold` s
-      if (bloomLive.stableSince === null) { bloomLive.stableRef = spd; bloomLive.stableSince = bT; }
-      if (Math.abs(spd - bloomLive.stableRef) <= BLOOM_CRUISE.band) {
-        if (bT - bloomLive.stableSince >= BLOOM_CRUISE.hold) {
-          bloomLive.coast = true; bloomLive.coastMode = 'steady'; bloomLive.anchor = spd;
-        }
-      } else {
-        bloomLive.stableRef = spd; bloomLive.stableSince = bT;
-      }
-      // (b) gentle deceleration (foot off the pedal) 0.8–8 km/h/s sustained 1.0 s above 20 km/h
-      if (!bloomLive.coast) {
-        if (spd >= 20 && bDecel >= BLOOM_CRUISE.decelMin && bDecel <= BLOOM_CRUISE.decelMax) {
-          if (bloomLive.decelSince === null) bloomLive.decelSince = bT;
-          if (bT - bloomLive.decelSince >= BLOOM_CRUISE.decelHold) {
-            bloomLive.coast = true; bloomLive.coastMode = 'decel'; bloomLive.anchor = spd;
-          }
-        } else {
-          bloomLive.decelSince = null;
-        }
-      }
-    } else {
-      // exit: re-accelerating (+8 above anchor) · steady coast drifting −10 below anchor (continues as a
-      // gentle-decel coast if the slowdown is still gentle, otherwise exits) · hard braking · below 10 km/h
-      if (spd >= bloomLive.anchor + BLOOM_CRUISE.up) {
-        bloomLive.coast = false; bloomLive.coastMode = '';
-        bloomLive.stableRef = spd; bloomLive.stableSince = bT;
-        bloomLive.decelSince = null;
-      } else if (bloomLive.coastMode === 'steady' && spd <= bloomLive.anchor - BLOOM_CRUISE.down) {
-        if (bDecel >= BLOOM_CRUISE.decelMin && bDecel <= BLOOM_CRUISE.decelMax) {
-          bloomLive.coastMode = 'decel'; bloomLive.anchor = spd;
-        } else {
-          bloomLive.coast = false; bloomLive.coastMode = '';
-          bloomLive.stableRef = spd; bloomLive.stableSince = bT;
-          bloomLive.decelSince = null;
-        }
-      } else if (bloomLive.coastMode === 'decel' && (bDecel > BLOOM_CRUISE.decelMax * 1.25 || spd < 10)) {
-        bloomLive.coast = false; bloomLive.coastMode = '';
-        bloomLive.stableRef = spd; bloomLive.stableSince = bT;
-        bloomLive.decelSince = null;
-      }
-    }
-    // smoothed coast 0..1 (gen.py exp_smooth: rise τ 0.85 s / fall τ 0.42 s)
-    const bCoastRaw = bloomLive.coast ? 1 : 0;
-    const bCoastTau = bCoastRaw > bloomLive.coastSm ? BLOOM_CRUISE.coastUpTau : BLOOM_CRUISE.coastDownTau;
-    bloomLive.coastSm += (1 - Math.exp(-bDt / bCoastTau)) * (bCoastRaw - bloomLive.coastSm);
-    // v2.18.0: snap the coast envelope tail (0.002 ≈ 0.15 % gain) so the setP dedupe settles to zero automation
-    // once a steady hold is reached — steady cruise must send no AudioParam events
-    if (bloomLive.coastSm > 0.998) bloomLive.coastSm = 1;
-    else if (bloomLive.coastSm < 0.002) bloomLive.coastSm = 0;
-    const bCoast = bloomLive.coastSm;
 
     // v2.18.0 drive-feel response — short-window Δv/Δt and Δrpm/Δt (0.35 s) + Δload/Δt, Δboost/Δt (0.80 s) from
     // fresh OBD telemetry (setTelemetry stores rpm/load/boost/speed); sound demo / no OBD → speed slope only.
@@ -1227,17 +1233,19 @@
     if (bTelFresh) bOh.push([bT, state.rpm, state.load === null ? NaN : state.load, state.boost === null ? NaN : state.boost]);
     else bOh.length = 0;
     while (bOh.length > 2 && bT - bOh[0][0] > 1.1) bOh.shift();
+    // v2.19.0: robust at slow OBD rates — if telemetry arrives slower than `win` (e.g. 5 Hz = 200 ms for the 0.35 s
+    // speed/rpm window) the slope falls back to the previous sample instead of returning null (was: bVSl = 0 at 5 Hz).
     const bSlopeOf = (arr, col, win) => {
       if (arr.length < 2) return null;
       const lastT = arr[arr.length - 1][0], cur = arr[arr.length - 1][col];
       if (!Number.isFinite(cur)) return null;
-      let ref = arr[arr.length - 1];
+      let ref = arr[arr.length - 2];
       for (let i = arr.length - 2; i >= 0; i--) {
         if (lastT - arr[i][0] > win) break;
         ref = arr[i];
       }
       const span = lastT - ref[0];
-      if (!Number.isFinite(ref[col]) || span < win * 0.6) return null;
+      if (!Number.isFinite(ref[col]) || span < Math.min(win * 0.6, 0.10) || span > 1.6) return null;
       return (cur - ref[col]) / span;
     };
     const bVSl = bSlopeOf(bHist, 1, 0.35) ?? 0;              // km/h per s  (+ accelerating / − slowing)
@@ -1246,20 +1254,27 @@
     const bBoostSl = bTelFresh ? bSlopeOf(bOh, 3, 0.80) : null;
     const bSpdUp = clamp((bVSl - BLOOM_DRIVE.accelOn) / (BLOOM_DRIVE.accelFull - BLOOM_DRIVE.accelOn), 0, 1);
     const bSpdDn = clamp((-bVSl - BLOOM_DRIVE.decelOn) / (BLOOM_DRIVE.decelFull - BLOOM_DRIVE.decelOn), 0, 1);
+    // v2.19.0: OBD decel needs speed actually falling (downhill with steady speed stays ≤ 20 %); a real lift-off
+    // (speed starting to fall) gets the full OBD load/rpm weight instead of being throttled by the slow initial slope
+    const bSpdFall = clamp(-bVSl / BLOOM_DRIVE.spdFallFull, 0, 1);
     const bOdb = bRpmSl !== null || bLoadSl !== null || bBoostSl !== null;
     let bAccelRaw, bDecelRaw;
     if (bOdb) {
-      const wS = 0.50, wL = bLoadSl !== null ? 0.28 : 0, wR = bRpmSl !== null ? 0.14 : 0, wB = bBoostSl !== null ? 0.08 : 0;
+      const wS = 0.40, wL = bLoadSl !== null ? 0.34 : 0, wR = bRpmSl !== null ? 0.14 : 0, wB = bBoostSl !== null ? 0.12 : 0;
       const wSum = wS + wL + wR + wB;
       const bLoadUp = bLoadSl === null ? 0 : clamp(bLoadSl / BLOOM_DRIVE.loadFull, 0, 1);
       const bLoadDn = bLoadSl === null ? 0 : clamp(-bLoadSl / BLOOM_DRIVE.loadFull, 0, 1);
       const bRpmUp = bRpmSl === null ? 0 : clamp(bRpmSl / BLOOM_DRIVE.rpmFull, 0, 1);
       const bRpmDn = bRpmSl === null ? 0 : clamp(-bRpmSl / BLOOM_DRIVE.rpmFull, 0, 1);
-      const bBstUp = bBoostSl === null ? 0 : clamp(bBoostSl / 0.5, 0, 1);
-      const bBstDn = bBoostSl === null ? 0 : clamp(-bBoostSl / 0.5, 0, 1);
+      const bBstUp = bBoostSl === null ? 0 : clamp(bBoostSl / BLOOM_DRIVE.boostFull, 0, 1);
+      const bBstDn = bBoostSl === null ? 0 : clamp(-bBoostSl / BLOOM_DRIVE.boostFull, 0, 1);
       bAccelRaw = clamp((wS * bSpdUp + wL * bLoadUp + wR * bRpmUp + wB * bBstUp) / wSum, 0, 1);
       // decel: only when speed is also falling — downhill (speed held, load/rpm low) is held back to ≤ 20 %
-      bDecelRaw = clamp(((wS * bSpdDn + wL * bLoadDn + wR * bRpmDn + wB * bBstDn) / wSum) * (0.20 + 0.80 * bSpdDn), 0, 1);
+      // v2.19.0: lift-off evidence = load falling fast OR load sitting LOW (accelerator off) while speed falls; a
+      // steady cruise (speed not falling → bSpdFall = 0) gives zero response, whole-seconds lift-off gives the full one.
+      const bLoadLvl = (bLoadSl !== null && state.load !== null) ? clamp((BLOOM_DRIVE.loadLowRef - state.load) / BLOOM_DRIVE.loadLowSpan, 0, 1) : 0;
+      const bLoadDec = Math.max(bLoadDn, bLoadLvl * clamp(bSpdFall * 2, 0, 1));
+      bDecelRaw = clamp(((wS * bSpdDn + wL * bLoadDec + wR * bRpmDn + wB * bBstDn) / wSum) * (0.20 + 0.80 * bSpdFall), 0, 1);
     } else {
       bAccelRaw = bSpdUp;
       bDecelRaw = bSpdDn;
@@ -1274,54 +1289,62 @@
     const bDriveDb = BLOOM_DRIVE.accelDb * bAccSm - BLOOM_DRIVE.decelDb * bDecSm;
     const bDriveGain = Math.pow(10, bDriveDb / 20);
     const bBend = BLOOM_DRIVE.accelBend * bAccSm - BLOOM_DRIVE.decelBend * bDecSm;   // cents
+    const bDecCut = 1 - BLOOM_DRIVE.decelUpperCut * bDecSm;                          // v3–v5 ×0.12 at full lift-off
     bloomLive.bend = bBend; bloomLive.driveDb = bDriveDb; bloomLive.driveSrc = bOdb ? 'obd' : 'speed';
+    bloomLive.decCut = bDecCut;
+    bloomLive.dbg = { vSl: bVSl, spdDn: bSpdDn, spdFall: bSpdFall, loadSl: bLoadSl, rpmSl: bRpmSl, boostSl: bBoostSl, accelRaw: bAccelRaw, decelRaw: bDecelRaw, odb: bOdb };
 
-    // v2.16.0 cruise variation ladder (upward-only, 5 s per step, soft gain fade/crossfade on loop reset).
-    // While coasting, the frozen anchor chord climbs step 0 → 1 → 2 → 3; every voice only rises or holds.
-    // After the top step the whole choir fades to ×0.12, re-voices to the base under the dip, and swells
-    // back over 3 s — so the loop reset is never heard as falling notes.
-    let bLadderGain = 1;
-    if (bloomLive.coast) {
-      if (!bloomLive.ladderAt) { bloomLive.ladder = 0; bloomLive.ladderAt = bT; bloomLive.resetAt = 0; }
-      if (!bloomLive.resetAt && bT - bloomLive.ladderAt >= BLOOM_CRUISE.step) {
-        if (bloomLive.ladder < BLOOM_CRUISE_LADDER_TOP) {
-          bloomLive.ladder += 1;
-          bloomLive.ladderAt = bT;
-        } else {
-          bloomLive.resetAt = bT;                // top reached → loop reset fade begins
+    // v2.19.0 cruise (steady speed) detector — cruise only: steady within ±3.5 km/h for 2.2 s. A deceleration never
+    // freezes the chord: the target follows the falling speed (Decel state) instead.
+    if (spd < 2) {
+      bloomLive.coast = false; bloomLive.coastMode = '';
+      bloomLive.stableRef = 0; bloomLive.stableSince = null; bloomLive.anchor = 0;
+    } else if (!bloomLive.coast) {
+      if (bloomLive.stableSince === null) { bloomLive.stableRef = spd; bloomLive.stableSince = bT; }
+      if (Math.abs(spd - bloomLive.stableRef) <= BLOOM_CRUISE.band) {
+        if (bT - bloomLive.stableSince >= BLOOM_CRUISE.hold) {
+          bloomLive.coast = true; bloomLive.coastMode = 'steady'; bloomLive.anchor = spd;
         }
+      } else {
+        bloomLive.stableRef = spd; bloomLive.stableSince = bT;
       }
-      if (bloomLive.resetAt) {
-        const rDt = bT - bloomLive.resetAt;
-        const dip = 1 - BLOOM_CRUISE.resetDip;
-        const lowEnd = BLOOM_CRUISE.resetFade + BLOOM_CRUISE.resetHold;
-        if (rDt >= BLOOM_CRUISE.resetBack) {
-          bloomLive.resetAt = 0;
-          bloomLive.ladder = 0;
-          bloomLive.ladderAt = bT;
-        } else {
-          if (rDt < BLOOM_CRUISE.resetFade) {
-            bLadderGain = 1 - dip * smooth(0, BLOOM_CRUISE.resetFade, rDt);
-          } else if (rDt < lowEnd) {
-            bLadderGain = BLOOM_CRUISE.resetDip;
-          } else {
-            bLadderGain = 1 - dip * (1 - smooth(lowEnd, BLOOM_CRUISE.resetBack, rDt));
-          }
-          // re-voice to the base chord while the choir sits under the dip
-          if (bloomLive.ladder !== 0 && rDt >= BLOOM_CRUISE.resetFade + 0.15) bloomLive.ladder = 0;
-        }
-      }
-    } else {
-      bloomLive.ladder = 0; bloomLive.ladderAt = 0; bloomLive.resetAt = 0;
+    } else if (spd >= bloomLive.anchor + BLOOM_CRUISE.up || bAccSm >= BLOOM_DRIVE.accelExit
+               || spd <= bloomLive.anchor - BLOOM_CRUISE.down || bDecSm >= BLOOM_DRIVE.decelExit
+               || bDecel > BLOOM_CRUISE.hardBrake) {
+      bloomLive.coast = false; bloomLive.coastMode = '';
+      bloomLive.stableRef = spd; bloomLive.stableSince = bT;
     }
-    bloomLive.ladderGain = bLadderGain;
+    // smoothed coast 0..1 (gen.py exp_smooth: rise τ 0.85 s / fall τ 0.42 s)
+    const bCoastRaw = bloomLive.coast ? 1 : 0;
+    const bCoastTau = bCoastRaw > bloomLive.coastSm ? BLOOM_CRUISE.coastUpTau : BLOOM_CRUISE.coastDownTau;
+    bloomLive.coastSm += (1 - Math.exp(-bDt / bCoastTau)) * (bCoastRaw - bloomLive.coastSm);
+    // v2.18.0 snap the coast envelope tail (0.002 ≈ 0.15 % gain) so the setP dedupe settles to zero automation
+    // once a steady cruise is reached — steady cruise must send no AudioParam events between chord changes
+    if (bloomLive.coastSm > 0.998) bloomLive.coastSm = 1;
+    else if (bloomLive.coastSm < 0.002) bloomLive.coastSm = 0;
+    const bCoast = bloomLive.coastSm;
 
-    // chord target — cosine-eased MIDI glide across the 5 zones; frozen to the anchor speed while coasting
-    const bChordSpd = bloomLive.coast ? bloomLive.anchor : spd;
-    const bZone = bloomZoneName(bChordSpd);
-    const bBaseMidis = bloomMidiAt(bChordSpd);
-    const bLadOff = bloomLive.coast ? BLOOM_CRUISE_LADDER[bZone][bloomLive.ladder] : null;
-    const bMidis = bLadOff ? bBaseMidis.map((m, i) => m + bLadOff[i]) : bBaseMidis;
+    // v2.19.0 cruise random chord loop: lock the zone root at cruise entry, start on the zone's base chord, then
+    // every BLOOM_CRUISE.step (5 s) glide to a random quality on the same root — never the same twice in a row.
+    if (bloomLive.coast) {
+      if (!bloomLive.varAt) {
+        bloomLive.coastZone = bloomZoneIdx(bloomLive.anchor);
+        bloomLive.varPick = 0;                 // cruise starts on the zone's base chord
+        bloomLive.varAt = bT;
+      }
+      if (bT - bloomLive.varAt >= BLOOM_CRUISE.step) {
+        bloomLive.varPick = bloomCruisePick(bloomLive.varPick);            // random quality ≠ current, same root
+        bloomLive.varAt = bT;
+      }
+      bloomLive.varName = bloomCruiseName(bloomLive.varPick);
+    } else {
+      bloomLive.varPick = 0; bloomLive.varAt = 0; bloomLive.coastZone = -1; bloomLive.varName = 'base';
+    }
+
+    // chord target — cosine-eased MIDI glide up the ascending progression; during cruise the random chord of the
+    // locked zone root; while decelerating the target simply follows the falling speed (chord descends the zones)
+    const bZone = bloomZoneName(bloomLive.coast ? bloomLive.anchor : spd);
+    const bMidis = bloomLive.coast ? bloomCruiseChord(bloomLive.coastZone, bloomLive.varPick) : bloomMidiAt(spd);
     bloomLive.midis = bMidis;
     bloomLive.chord = bZone;
     for (let i = 0; i < bloom.voices.length; i++) {
@@ -1329,7 +1352,7 @@
       setP(bloom, vo.osc.frequency, mtof(bMidis[vo.v]), now, BLOOM_GLIDE);
     }
 
-    // THX micro-detune convergence: ±16 cents loose whisper → ±2.4 cents locked choir at 70+ km/h
+    // THX micro-detune convergence: ±16 cents loose idle → ±2.4 cents locked choir at 70+ km/h
     const bConverge = clamp(spd / BLOOM_SPREAD_REF, 0, 1);
     const bSpread = BLOOM_SPREAD_CENTS * (1 - BLOOM_SPREAD_LOCK * bConverge);
     bloomLive.spread = bSpread;
@@ -1341,50 +1364,57 @@
       setP(bloom, vo.driftDepth.gain, vo.d * bDriftLfo, now, 0.5);
     }
 
-    // per-voice speed opening (gen.py voice_env + v2.18.0 idle gates): v0 sub silent until 14 km/h then awakens
-    // 14→59; at idle (0–15 km/h) only v4 A4 and v5 D5 sound (the thin '삑' pair) — v1–v3 are gated to 0 below
-    // 15 km/h and open in sequence over 15–30 km/h (BLOOM_IDLE_OPEN) so the low body swells in ('웅'); from
-    // 30 km/h up the gates are 1 so the envelopes equal v2.17.0; top 3 peel ×0.22 (−13.1 dB) while coasting
-    const bBass = Math.pow(clamp((spd - 14) / 45, 0, 1), 1.4);
-    const bPeelAmt = smooth(15, 30, spd);   // v2.18.0: coast peel fades out below 30 km/h (whisper pair stays audible)
-    const bTopPeel = 1 - BLOOM_CRUISE.peelTop * bCoast * bPeelAmt;
-    const bMidPeel = 1 - BLOOM_CRUISE.peelMid * bCoast * bPeelAmt;
-    const bGate1 = smooth(BLOOM_IDLE_OPEN[1][0], BLOOM_IDLE_OPEN[1][1], spd);
+    // per-voice envelopes (v2.19.0):
+    //   idle 0–10 km/h   : v0 D3 + v1 A3 only (BLOOM_IDLE_GAIN), the other four gated 0 → open in sequence over 10–24
+    //   cruise           : gentle peel — top 3 ×0.65 (−3.7 dB), lower 3 ×0.88 (−1.1 dB); relaxes as accel builds; 0 in airy
+    //   decel            : v3–v5 ×(1 − 0.88·decel) (×0.12 at full lift-off) — the lower three carry the descending chord
+    //   airy (100+ km/h) : v0–v3 fade to 0 over 98–112 km/h; v4/v5 stay soft (×BLOOM_AIRY.topTrim)
+    const bAiry = smooth(BLOOM_AIRY.from, BLOOM_AIRY.to, spd);
+    const bLowRise = Math.pow(clamp((spd - 10) / (BLOOM_IDLE_RISE_END - 10), 0, 1), BLOOM_IDLE_RISE_POW);
+    const bLowFac = BLOOM_IDLE_GAIN + (1 - BLOOM_IDLE_GAIN) * bLowRise;
+    const bLowFacV1 = BLOOM_IDLE_GAIN_V1 + (1 - BLOOM_IDLE_GAIN_V1) * bLowRise;
     const bGate2 = smooth(BLOOM_IDLE_OPEN[2][0], BLOOM_IDLE_OPEN[2][1], spd);
     const bGate3 = smooth(BLOOM_IDLE_OPEN[3][0], BLOOM_IDLE_OPEN[3][1], spd);
+    const bGate4 = smooth(BLOOM_IDLE_OPEN[4][0], BLOOM_IDLE_OPEN[4][1], spd);
+    const bGate5 = smooth(BLOOM_IDLE_OPEN[5][0], BLOOM_IDLE_OPEN[5][1], spd);
+    const bPeelAmt = bCoast * (1 - bAccSm) * (1 - bAiry);
+    const bTopPeel = 1 - BLOOM_CRUISE.peelTop * bPeelAmt;
+    const bMidPeel = 1 - BLOOM_CRUISE.peelMid * bPeelAmt;
+    const bTopAiry = 1 - (1 - BLOOM_AIRY.topTrim) * bAiry;
+    const bLowAiry = 1 - BLOOM_AIRY.lowCut * bAiry;
     const bEnv = [
-      BLOOM_BASE_GAINS[0] * bBass * bMidPeel,
-      BLOOM_BASE_GAINS[1] * (0.04 + 0.96 * bBass) * bGate1 * bMidPeel,
-      BLOOM_BASE_GAINS[2] * (0.16 + 0.84 * clamp(spd / 40, 0, 1)) * bGate2 * bMidPeel,
-      BLOOM_BASE_GAINS[3] * (0.28 + 0.72 * clamp(spd / 55, 0, 1)) * bGate3 * bTopPeel,
-      BLOOM_BASE_GAINS[4] * (0.30 + 0.70 * clamp(spd / 65, 0, 1)) * bTopPeel,
-      BLOOM_BASE_GAINS[5] * (0.22 + 0.78 * clamp(spd / 75, 0, 1)) * bTopPeel
+      BLOOM_BASE_GAINS[0] * bLowFac * bMidPeel * bLowAiry,
+      BLOOM_BASE_GAINS[1] * bLowFacV1 * bMidPeel * bLowAiry,
+      BLOOM_BASE_GAINS[2] * (0.16 + 0.84 * clamp((spd - 10) / 30, 0, 1)) * bGate2 * bMidPeel * bLowAiry,
+      BLOOM_BASE_GAINS[3] * (0.28 + 0.72 * clamp((spd - 10) / 45, 0, 1)) * bGate3 * bTopPeel * bDecCut * bLowAiry,
+      BLOOM_BASE_GAINS[4] * (0.30 + 0.70 * clamp((spd - 10) / 55, 0, 1)) * bGate4 * bTopPeel * bDecCut * bTopAiry,
+      BLOOM_BASE_GAINS[5] * (0.22 + 0.78 * clamp((spd - 10) / 65, 0, 1)) * bGate5 * bTopPeel * bDecCut * bTopAiry
     ];
     bloomLive.env = bEnv;
+    bloomLive.airy = bAiry;
     for (let i = 0; i < bloom.voices.length; i++) {
       const vo = bloom.voices[i];
       setP(bloom, vo.g.gain, bEnv[vo.v] * 0.5, now, BLOOM_GLIDE);
     }
 
-    // Ooh ↔ Aah formant crossfade: leans Aah with speed, relaxes toward Ooh while coasting; v2.18.0 drive-feel
-    // opens +0.10 on accelerator and closes −0.18 on lift/brake
-    const bOpen = clamp(
-      BLOOM_FORMANT.openFloor + BLOOM_FORMANT.openSpan * clamp(spd / BLOOM_FORMANT.openSpdRef, 0, 1) * (1 - BLOOM_FORMANT.openCoastCut * bCoast)
-      + BLOOM_DRIVE.accelOpen * bAccSm - BLOOM_DRIVE.decelOpen * bDecSm,
-      0, 1
-    );
+    // Ooh ↔ Aah formant crossfade: leans Aah with speed, relaxes toward Ooh while cruising; v2.18.0 drive feel opens
+    // +0.10 on accelerator; v2.19.0 closes ×(1 − 0.85·decel) on lift-off (→ Ooh) and blends to a subdued Ooh (0.14)
+    // in the 100+ km/h airy zone.
+    const bOpenSpd = BLOOM_FORMANT.openFloor
+      + BLOOM_FORMANT.openSpan * clamp(spd / BLOOM_FORMANT.openSpdRef, 0, 1) * (1 - BLOOM_FORMANT.openCoastCut * bCoast);
+    const bOpenDrive = clamp(bOpenSpd * (1 - BLOOM_DRIVE.decelClose * bDecSm) + BLOOM_DRIVE.accelOpen * bAccSm, 0, 1);
+    const bOpen = clamp(bOpenDrive * (1 - bAiry) + BLOOM_AIRY.openTo * bAiry, 0, 1);
     bloomLive.open = bOpen;
     for (let i = 0; i < 2; i++) {
       setP(bloom, bloom.branches[i].oohMix.gain, 1 - bOpen, now, BLOOM_FORMANT.openTau);
       setP(bloom, bloom.branches[i].aahMix.gain, bOpen, now, BLOOM_FORMANT.openTau);
     }
 
-    // calibrated output: master trim × low-speed make-up × v2.16.0 idle trim × v2.16.0 cruise ladder fade
+    // calibrated output: master trim × low-speed make-up × idle trim (full ≤ 10 km/h, gone by 24 km/h)
     // × v2.18.0 drive-feel gain (+2.5 dB accel / −2.5 dB lift-brake)
-    // (constant while active — the thin idle whisper is audible by design; power OFF is master 0)
     const bLift = Math.pow(10, (BLOOM_LOW_LIFT_DB * (1 - smooth(0, BLOOM_LOW_LIFT_REF, spd))) / 20);
     const bIdleTrim = Math.pow(10, (-BLOOM_IDLE_TRIM_DB * (1 - smooth(BLOOM_IDLE_TRIM_FULL, BLOOM_IDLE_TRIM_END, spd))) / 20);
-    setP(bloom, bloom.out.gain, BLOOM_OUT * bLift * bIdleTrim * bLadderGain * bDriveGain, now, 0.1);
+    setP(bloom, bloom.out.gain, BLOOM_OUT * bLift * bIdleTrim * bDriveGain, now, 0.1);
     } // end bloom (02) block
 
     // 03 BMW i7 Iconic — pure speed-linked synth (linear interpolation across the 4 tuned marks)
@@ -1491,7 +1521,7 @@
    *   0.0– 2.0 s  저속          0 → 18 km/h   (smoothstep 출발)
    *   2.0– 5.5 s  가속         18 → 60 km/h
    *   5.5–12.5 s  항속         60 km/h 정속 7.0 s (발끝 흔들림 없는 깔끔한 유지; ±7 안)
-   *                              → Deep Horizon coast (2.2 s steady hold) enters during the hold (~6.8 s),
+   *                              → Deep Horizon cruise (2.2 s steady hold) enters during the hold (~7.4 s),
    *                                Muscle V8 coast(2.0 s hold) enters during the hold
    *  12.5–16.5 s  재가속       60 → 100 km/h (anchor +8 km/h → cruise / coast released)
    *  16.5–22.0 s  천천히 정차  100 → 0 km/h   (5.5 s 완만한 감속)
@@ -1558,16 +1588,21 @@
       bloomEnv: bloomLive.env.map(x => Math.round(x * 10000) / 10000),
       bloomMidi: bloomLive.midis.map(x => Math.round(x * 100) / 100),
       bloomAnchor: Math.round(bloomLive.anchor * 10) / 10,
-      bloomLadder: bloomLive.ladder,                                  // v2.16.0 cruise ladder step 0..3
-      bloomLadderGain: Math.round(bloomLive.ladderGain * 1000) / 1000,
-      bloomReset: bloomLive.resetAt > 0,
+      bloomVar: bloomLive.varName,                                    // v2.19.0 cruise random chord quality
+      bloomVarPick: bloomLive.varPick,                                // 0 = zone base, 1..10 = BLOOM_CRUISE_CHORDS[pick−1]
+      bloomCoastRoot: bloomLive.coastZone >= 0 ? BLOOM_ZONES[bloomLive.coastZone].root : 0,   // locked zone root while cruising
+      bloomAiry: Math.round(bloomLive.airy * 1000) / 1000,            // v2.19.0 high-speed airy blend 0..1 (98–112 km/h)
+      bloomDecCut: Math.round(bloomLive.decCut * 1000) / 1000,        // v2.19.0 decel upper-voice factor (×0.12 at full lift-off)
       bloomFreq: bloom ? bloom.voices.map(vo => Math.round(vo.osc.frequency.value * 100) / 100) : [],
+      bloomGain: bloom ? bloom.voices.map(vo => Math.round(vo.g.gain.value * 100000) / 100000) : [],   // actual voice gains
+      bloomOut: bloom ? Math.round(bloom.out.gain.value * 10000) / 10000 : 0,                          // actual out gain
       // v2.18.0 drive-feel response diagnostics (accel/decel envelopes, pitch bend cents, gain dB, signal source)
       bloomAccel: Math.round(bloomLive.accelSm * 1000) / 1000,
       bloomDecel: Math.round(bloomLive.decelSm * 1000) / 1000,
       bloomBend: Math.round(bloomLive.bend * 10) / 10,
       bloomDriveDb: Math.round(bloomLive.driveDb * 100) / 100,
       bloomDriveSrc: bloomLive.driveSrc,
+      bloomDriveDbg: bloomLive.dbg || null,   // v2.19.0 raw slope diagnostics (verification)
       // preset routing gates (diagnostics / no-overlap verification)
       gates: {
         avas: avas ? Math.round(avas.bus.gain.value * 1000) / 1000 : 0,
@@ -1627,6 +1662,7 @@
     setPreset, setVolume, setFadeSpeed,
     setSpeed, setTelemetry,
     runDemo, stopDemo,
+    _setCruiseRng: (fn) => { bloomCruiseRng = (typeof fn === 'function') ? fn : Math.random; },   // v2.19.0 verification hook
     DEMO_DURATION
   };
 
