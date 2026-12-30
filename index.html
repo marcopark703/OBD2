@@ -534,6 +534,69 @@ body.is-connected .bottom-controls{
   overflow-y:auto;
   color:var(--text-secondary);
 }
+/* 오일 온도 소스 (v2.21.0 VIN 기반 VW MQB 폴백) */
+.oil-source{
+  border-top:1px solid var(--panel-border);
+  padding-top:10px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.oil-source-head{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.oil-source-title{
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:var(--type-label-spacing);
+  color:var(--text-secondary);
+}
+.oil-source-status{
+  font-size:10.5px;
+  font-weight:650;
+  line-height:1.35;
+  color:var(--text-secondary);
+}
+.oil-source-status.is-ok{ color:var(--mint); }
+.oil-source-status.is-warn{ color:var(--amber); }
+.oil-mode-group{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:6px;
+}
+.btn.oil-mode-btn{
+  position:relative;
+  width:100%;
+  text-align:left;
+  padding:9px 30px 9px 10px;
+  border:1px solid transparent;
+  font-weight:750;
+}
+.btn.oil-mode-btn::after{
+  content:'';
+  position:absolute;
+  right:11px;
+  top:50%;
+  transform:translateY(-50%);
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  border:1.5px solid var(--text-dim);
+}
+.btn.oil-mode-btn.is-active::after{
+  background:var(--mint);
+  border-color:var(--mint);
+  box-shadow:0 0 8px var(--mint-glow);
+}
+.oil-source-note{
+  margin:0;
+  font-size:10px;
+  line-height:1.45;
+  color:var(--text-dim);
+  word-break:keep-all;
+}
 
 /* ========================================================
    ★ 세로 모드 (PORTRAIT) - 단일 그리드 정렬
@@ -1143,6 +1206,18 @@ body.is-connected .bottom-controls{
       <button class="btn" id="toggleLogBtn">CONNECTION LOG</button>
       <button class="btn" id="disconnectBtn" style="grid-column:1/-1;background:#351316;color:var(--red);" disabled>DISCONNECT OBD-II</button>
     </div>
+    <section class="oil-source" id="oilSourceSection" aria-label="엔진 오일 온도 조회 방식">
+      <div class="oil-source-head">
+        <span class="oil-source-title">OIL TEMP SOURCE</span>
+        <span class="oil-source-status" id="oilSourceStatus" aria-live="polite">미감지 · 연결 후 VIN 자동 감지</span>
+      </div>
+      <div class="oil-mode-group" role="radiogroup" aria-label="오일 온도 조회 방식 선택">
+        <button class="btn oil-mode-btn is-active" id="oilModeAuto" type="button" role="radio" aria-checked="true" data-oil-mode="auto">자동 (표준 → VIN 감지)</button>
+        <button class="btn oil-mode-btn" id="oilModeStd" type="button" role="radio" aria-checked="false" data-oil-mode="std">표준만 (015C)</button>
+        <button class="btn oil-mode-btn" id="oilModeVw" type="button" role="radio" aria-checked="false" data-oil-mode="vw_mqb">VW 골프 7 수동 (22 11BE)</button>
+      </div>
+      <p class="oil-source-note">표준 015C가 응답하지 않고 VIN이 폭스바겐(WVW·WVG·WV1·WV2·3VW·1VW)일 때만 읽기 전용 22 11BE를 조회합니다. 현대·기아·GM 등 다른 제조사 차량에는 보내지 않습니다.</p>
+    </section>
     <pre id="diagnosticsBox"></pre>
   </div>
 </div>
@@ -1663,6 +1738,282 @@ async function pid(pidCode, n, fn) {
   return fn(...b);
 }
 
+// --- 6.5 VIN 기반 VW MQB 엔진 오일온도 폴백 (v2.21.0) ---
+// 기본은 표준 SAE PID 015C입니다. 015C가 미지원/무응답이고 VIN(WMI)이 폭스바겐 브랜드
+// (WVW·WVG·WV1·WV2·3VW·1VW)일 때만 읽기 전용 22 11BE(UDS 엔진 오일온도)를 확장 세션
+// (10 03)에서 조회한 뒤 finally에서 브로드캐스트 헤더 7DF로 복원합니다.
+// 현대·기아·GM 등 다른 제조사 차량에는 10 03 / 22 11BE를 절대 보내지 않습니다.
+const OIL_MODE_KEY = 'obd_oil_mode';
+const OIL_MODES = ['auto', 'std', 'vw_mqb'];
+const VW_WMI_LIST = ['WVW', 'WVG', 'WV1', 'WV2', '3VW', '1VW'];
+const OIL_VIN_TIMEOUT_MS = 3500;
+const VW_1003_COOLDOWN_MS = 15000;
+const VW_OIL_MAX_FAILS = 3;
+
+let oilMode = (() => {
+  try {
+    const saved = localStorage.getItem(OIL_MODE_KEY);
+    return OIL_MODES.includes(saved) ? saved : 'auto';
+  } catch (e) { return 'auto'; }
+})();
+
+const oilSession = {
+  vin: null,
+  wmi: null,
+  vinState: 'pending',   // 'pending' | 'vw' | 'other' | 'none'
+  vinReading: false,
+  stdValid: false,       // 015C가 한 번이라도 유효한 값을 줬으면 계속 015C 사용
+  stdUnsupported: false, // 015C 미지원/무응답 확인됨
+  vw: {
+    blocked: false,      // 연속 3회 실패 → 이번 세션에서 중단
+    failStreak: 0,
+    using: false,
+    everOk: false,
+    last1003At: 0,
+    last1003Failed: false
+  }
+};
+
+function resetOilSession(){
+  oilSession.vin = null;
+  oilSession.wmi = null;
+  oilSession.vinState = 'pending';
+  oilSession.vinReading = false;
+  oilSession.stdValid = false;
+  oilSession.stdUnsupported = false;
+  oilSession.vw = { blocked:false, failStreak:0, using:false, everOk:false, last1003At:0, last1003Failed:false };
+  updateOilSourceUI();
+}
+
+function vinWmiClass(vin){
+  if (typeof vin !== 'string' || vin.length < 3) return 'none';
+  return VW_WMI_LIST.includes(vin.slice(0, 3).toUpperCase()) ? 'vw' : 'other';
+}
+
+// Mode 09 PID 02(VIN) 응답 파서 — CAN ISO-TP 멀티프레임(ELM 줄번호·헤더·공백 유무) 모두 처리.
+function parseVin(raw){
+  const frames = parseObdFrames(raw);
+  for (const f of frames) {
+    const b = f.bytes;
+    if (!b || b.length < 4) continue;
+    for (let i = 0; i + 2 < b.length; i++) {
+      if (b[i] !== 0x49 || b[i + 1] !== 0x02) continue;
+      let d = b.slice(i + 2);
+      if (d.length && d[0] <= 0x07) d = d.slice(1); // CAN 응답 선두의 개수(보통 01) 바이트
+      const chars = [];
+      for (const v of d) {
+        if (v === 0x00 || v === 0x20) continue;
+        if (v >= 0x21 && v <= 0x7e) chars.push(String.fromCharCode(v));
+        else break;
+      }
+      const vin = chars.join('').slice(0, 17).toUpperCase();
+      if (/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return vin;
+    }
+  }
+  return null;
+}
+
+// 22 11 BE 응답 파서: 62 11 BE AA BB → (raw - 2731) / 10 °C, -40~180°C만 유효.
+function parseVwOilTemp(raw){
+  const frames = parseObdFrames(raw);
+  for (const f of frames) {
+    const b = f.bytes;
+    if (!b || b.length < 5) continue;
+    if (b[0] === 0x7f) continue; // NRC(7F xx xx)는 실패
+    for (let i = 0; i + 4 < b.length; i++) {
+      if (b[i] === 0x62 && b[i + 1] === 0x11 && b[i + 2] === 0xbe) {
+        const rawVal = b[i + 3] * 256 + b[i + 4];
+        const c = (rawVal - 2731) / 10;
+        if (Number.isFinite(c) && c >= -40 && c <= 180) return Math.round(c);
+        return null; // FFFF/0000 등 범위 밖 값은 무효
+      }
+    }
+  }
+  return null;
+}
+
+function isUdsPositive(raw, positiveSid){
+  const frames = parseObdFrames(raw);
+  for (const f of frames) {
+    const b = f.bytes;
+    if (b && b.length && b[0] === positiveSid && b[0] !== 0x7f) return true;
+  }
+  return false;
+}
+
+function setOilStatus(text, tone){
+  const el = $('oilSourceStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'oil-source-status' + (tone ? ' is-' + tone : '');
+}
+
+function updateOilSourceUI(){
+  document.querySelectorAll('[data-oil-mode]').forEach(b => {
+    const active = b.dataset.oilMode === oilMode;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
+  const vw = oilSession.vw;
+  let text = '', tone = '';
+  if (demoActive) {
+    text = 'DEMO 모드 · VIN 감지 안 함';
+  } else if (oilMode === 'std') {
+    text = '표준 015C 전용 · VW 명령 차단';
+  } else if (oilMode === 'vw_mqb') {
+    if (!connected) { text = '수동 선택: VW 22 11BE (연결 시 시도)'; }
+    else if (vw.using) { text = '수동: VW 22 11BE 사용 중'; tone = 'ok'; }
+    else if (vw.blocked) { text = '수동: VW 22 11BE 응답 없음'; tone = 'warn'; }
+    else { text = '수동 선택: VW 22 11BE'; }
+  } else if (!connected) {
+    text = '미감지 · 연결 후 VIN 자동 감지';
+  } else if (oilSession.stdValid) {
+    text = '표준 015C 사용 중'; tone = 'ok';
+  } else if (oilSession.vinState === 'pending') {
+    text = 'VIN 확인 중…';
+  } else if (oilSession.vinState === 'vw') {
+    if (vw.using) { text = 'VIN 감지: VW · 22 11BE 사용 중'; tone = 'ok'; }
+    else if (vw.blocked) { text = 'VIN 감지: VW · 22 11BE 응답 없음'; tone = 'warn'; }
+    else { text = 'VIN 감지: VW'; tone = 'ok'; }
+  } else if (oilSession.vinState === 'other') {
+    text = 'VIN 감지: ' + (oilSession.wmi || '기타') + ' · 표준 015C만';
+  } else {
+    text = 'VIN 미감지 · 표준 015C만';
+  }
+  setOilStatus(text, tone);
+}
+
+// 연결 직후 1회만 VIN(09 02) 조회. 실패/타임아웃도 연결·폴링을 막지 않는다.
+async function readVinOnce(){
+  if (!connected || oilSession.vinReading) return;
+  if (oilSession.vinState === 'vw' || oilSession.vinState === 'other') return;
+  oilSession.vinReading = true;
+  oilSession.vinState = 'pending';
+  updateOilSourceUI();
+  try {
+    const r = await cmd('0902', OIL_VIN_TIMEOUT_MS);
+    if (!connected) return;
+    const vin = parseVin(r);
+    if (vin) {
+      oilSession.vin = vin;
+      oilSession.wmi = vin.slice(0, 3);
+      oilSession.vinState = vinWmiClass(vin);
+      log('VIN: ' + vin + ' → ' + (oilSession.vinState === 'vw' ? 'VW MQB (015C 미지원 시 22 11BE 허용)' : 'VW 아님 (표준 015C만)'));
+    } else {
+      oilSession.vin = null;
+      oilSession.wmi = null;
+      oilSession.vinState = 'none';
+      log('VIN 미감지 → 표준 015C만 사용');
+    }
+  } catch (e) {
+    oilSession.vinState = 'none';
+    log('VIN 읽기 실패: ' + e.message);
+  } finally {
+    oilSession.vinReading = false;
+  }
+  updateOilSourceUI();
+}
+
+// 015C 미지원 + 조건 충족(자동+VW VIN 또는 수동 vw_mqb)일 때만 실행되는 읽기 전용 VW 시퀀스.
+async function readVwOilTemp(){
+  const vw = oilSession.vw;
+  if (vw.blocked) return null;
+  let temp = null;
+  try {
+    await cmd('ATSH7E0', 900); // 엔진 ECU(7E0) 헤더 고정
+    if (connected) {
+      // UDS 확장 진단 세션(10 03) 후 2211BE. 실패한 10 03은 쿨다운 동안 반복 전송하지 않으며,
+      // 1003 없이도 2211BE가 답하는 차량을 위해 실패해도 2211BE는 확인한다.
+      const since = Date.now() - vw.last1003At;
+      if (!vw.last1003Failed || since >= VW_1003_COOLDOWN_MS) {
+        vw.last1003At = Date.now();
+        const rOpen = await cmd('1003', 1200);
+        vw.last1003Failed = !isUdsPositive(rOpen, 0x50);
+      }
+      if (connected) {
+        const r = await cmd('2211BE', 1500);
+        temp = parseVwOilTemp(r);
+      }
+    }
+  } catch (e) {
+    log('VW oil: ' + e.message);
+  } finally {
+    // 원복 필수: 다음 010C/010D/0105/010B 등 표준 브로드캐스트 폴링에 영향을 주지 않도록 7DF 복원.
+    try { await cmd('ATSH7DF', 900); } catch (e) { log('VW oil header restore: ' + e.message); }
+  }
+  if (temp !== null) {
+    vw.failStreak = 0;
+    vw.using = true;
+    vw.everOk = true;
+    return temp;
+  }
+  vw.using = false;
+  if (connected) {
+    vw.failStreak += 1;
+    if (vw.failStreak >= VW_OIL_MAX_FAILS && !vw.blocked) {
+      vw.blocked = true;
+      log('VW 22 11BE ' + VW_OIL_MAX_FAILS + '회 연속 실패 — 이번 세션에서 VW 오일온도 조회를 중단합니다');
+    }
+  }
+  return null;
+}
+
+function isVwFallbackEligible(){
+  if (oilMode === 'std') return false;
+  if (oilMode === 'vw_mqb') return true;
+  return oilSession.vinState === 'vw';
+}
+
+async function pollOilTemp(){
+  const eligible = isVwFallbackEligible();
+  // 표준 015C 최우선: 한 번이라도 유효하면 계속 015C만 사용한다.
+  if (!eligible || oilSession.stdValid || !oilSession.stdUnsupported) {
+    const v = await pid("5C", 1, a => a - 40);
+    if (v !== null && Number.isFinite(v)) {
+      oilSession.stdValid = true;
+      oilSession.vw.using = false;
+      updateOilTemp(v);
+      updateOilSourceUI();
+      return;
+    }
+    if (oilSession.stdValid) {
+      // 이미 015C로 확정된 차량의 일시적 미응답 — VW 명령은 보내지 않는다.
+      updateOilTemp(null);
+      return;
+    }
+    oilSession.stdUnsupported = true;
+    if (!eligible) {
+      oilSession.vw.using = false;
+      updateOilTemp(null);
+      updateOilSourceUI();
+      return;
+    }
+  }
+  if (oilSession.vw.blocked) {
+    oilSession.vw.using = false;
+    updateOilTemp(null);
+    updateOilSourceUI();
+    return;
+  }
+  const c = await readVwOilTemp();
+  updateOilTemp(c);
+  updateOilSourceUI();
+}
+
+function setOilMode(mode){
+  if (!OIL_MODES.includes(mode)) return;
+  oilMode = mode;
+  try { localStorage.setItem(OIL_MODE_KEY, mode); } catch (e) {}
+  // 사용자가 직접 바꾸면 이번 세션의 VW 시도 제한을 풀어 다시 한 번 기회를 준다.
+  oilSession.vw.blocked = false;
+  oilSession.vw.failStreak = 0;
+  oilSession.vw.last1003At = 0;
+  oilSession.vw.last1003Failed = false;
+  oilSession.vw.using = false;
+  updateOilSourceUI();
+  if (connected && oilMode === 'auto') readVinOnce();
+}
+
 async function readVoltage() {
   const r = await cmd("ATRV");
   const m = r.match(/(\d+(?:\.\d+)?)\s*V/i);
@@ -1682,8 +2033,7 @@ async function poll() {
       updateCoolant(v);
     },
     async () => {
-      const v = await pid("5C", 1, a => a - 40);
-      updateOilTemp(v);
+      await pollOilTemp();
     },
     async () => {
       const v = await pid("0B", 1, a => a);
@@ -1762,6 +2112,7 @@ async function startBLE() {
       setUIConnectedState('disconnected');
       stopDtcMonitor();
       resetDtcVehicleState();
+      resetOilSession();
       log("GATT disconnected");
       // Keep the dashboard immersive after an OBD disconnect.
       if (autoRoutine && document.visibilityState === 'visible') enableWakeLock();
@@ -1777,11 +2128,14 @@ async function startBLE() {
       await cmd(c);
       await delay(100);
     }
+    resetOilSession();
     setUIConnectedState('connected');
     bleConnectionStarting = false;
 
     poll();
     startDtcMonitor();
+    // 연결 직후 1회 VIN(09 02) 확인 — 자동 모드에서만, 실패해도 연결/폴링에 영향을 주지 않는다.
+    if (oilMode === 'auto') readVinOnce();
   } catch (err) {
     bleConnectionStarting = false;
     log("BLE Err: " + err.message);
@@ -1798,6 +2152,7 @@ function disconnectBLE() {
   setUIConnectedState('disconnected');
   stopDtcMonitor();
   resetDtcVehicleState();
+  resetOilSession();
   // Keep fullscreen and screen-on mode when the OBD adapter is disconnected.
 }
 
@@ -1811,6 +2166,7 @@ function startDemo() {
   demoActive = true;
   setUIConnectedState('demo');
   resetDtcVehicleState();
+  resetOilSession();
   $('modalDemoBtn').textContent = 'DEMO MODE: ON';
   $('modalDemoBtn').classList.add('is-active');
 
@@ -1875,6 +2231,7 @@ function stopDemo() {
   demoTimer = null;
   setUIConnectedState('disconnected');
   resetDtcVehicleState();
+  resetOilSession();
   $('modalDemoBtn').textContent = 'DEMO MODE: OFF';
   $('modalDemoBtn').classList.remove('is-active');
 
@@ -2653,6 +3010,14 @@ window.__obdDtcTest = {
   loadDict: loadDtcDict, state: dtcState, formatTime: fmtDtcTime, buildSummary: buildDtcSummaryText
 };
 
+// 테스트용 노출 (VIN 기반 VW MQB 오일온도 폴백 검증)
+window.__obdOilTest = {
+  parseVin, parseVwOilTemp, vinWmiClass, isUdsPositive, pollOilTemp, readVinOnce, resetOilSession,
+  setOilMode,
+  getState: () => JSON.parse(JSON.stringify({ oilMode, connected, oilSession })),
+  getStatusText: () => ($('oilSourceStatus') ? $('oilSourceStatus').textContent : '')
+};
+
 // --- 8. 화면 유지(WakeLock) & 풀스크린 & 제어 루틴 ---
 let autoRoutine = localStorage.getItem('obd_auto_routine') !== 'false';
 
@@ -2807,7 +3172,7 @@ $('quickWakeBtn').onclick = toggleWakeLock;
 $('fullscreenBtn').onclick = toggleFullscreen;
 $('wakeLockBtn').onclick = toggleWakeLock;
 
-$('openSettingsBtn').onclick = () => $('settingsModal').classList.add('open');
+$('openSettingsBtn').onclick = () => { updateOilSourceUI(); $('settingsModal').classList.add('open'); };
 $('closeSettingsBtn').onclick = () => $('settingsModal').classList.remove('open');
 $('settingsModal').onclick = e => {
   if (e.target === $('settingsModal')) $('settingsModal').classList.remove('open');
@@ -2817,6 +3182,11 @@ $('toggleLogBtn').onclick = () => {
   const box = $('diagnosticsBox');
   box.style.display = box.style.display === 'block' ? 'none' : 'block';
 };
+
+document.querySelectorAll('[data-oil-mode]').forEach(btn => {
+  btn.addEventListener('click', () => setOilMode(btn.dataset.oilMode));
+});
+updateOilSourceUI();
 
 // PWA Service Worker
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -2912,7 +3282,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.20.0"></script>
+<script src="./sound-engine.js?v=2.21.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
