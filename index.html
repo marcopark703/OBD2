@@ -2020,62 +2020,101 @@ async function readVoltage() {
   return m ? Number(m[1]) : null;
 }
 
+// --- v2.22.0: 3층 시간 기반 우선순위 폴링 ---
+//   빠른 층 (매 턴)          : 속도(0D) · RPM(0C) · 엔진부하(04) — 사운드 가감속 반응·실시간 부하 표시용
+//   중간/느린 층 (한 턴 최대 1개): MAP(0B) 1.5 s · 냉각수(05) 5 s · 오일온도 8 s(조회 실패 시 4 s 뒤 재시도) ·
+//                              배터리(ATRV) 10 s · 기압(33) 30 s (고도 변화 외 거의 고정)
+//   초기 타임스탬프는 0 → 첫 연결 직후 모든 항목이 곧바로 쿨다운 도달하지만, 한 턴에 하나씩만 순차적으로 채운다.
+//   모든 ELM327 명령은 기존 half-duplex FIFO(enqueueObd)를 그대로 통과한다(락·VW ATSH7E0/1003/2211BE/ATSH7DF 원복 불변).
+const POLL_REST_MS = 28;          // 턴 끝 휴식 (이전 90 ms → 28 ms)
+const POLL_MAP_EVERY_MS = 1500;   // MAP(0B) — boost 계산용 (baro 캐시 활용)
+const POLL_COOLANT_EVERY_MS = 5000;
+const POLL_OIL_EVERY_MS = 8000;   // 오일온도(015C 또는 조건 충족 시 VW 22 11BE)
+const POLL_OIL_RETRY_MS = 4000;   // 오일온도 조회 실패 직후 다음 시도 간격(3회 연속 실패 판정을 빨리)
+const POLL_BATTERY_EVERY_MS = 10000;
+const POLL_BARO_EVERY_MS = 30000;
+const pollStats = {
+  turns: 0, fast: { '0D': 0, '0C': 0, '04': 0 }, slow: { map: 0, coolant: 0, oil: 0, battery: 0, baro: 0 }, slowLog: []
+};
+
 // 실시간 폴링 루프
 async function poll() {
   if (polling) return;
   polling = true;
-  let slowIndex = 0;
   let mapVal = null, baroVal = null;
+  pollStats.turns = 0; pollStats.fast = { '0D': 0, '0C': 0, '04': 0 };
+  pollStats.slow = { map: 0, coolant: 0, oil: 0, battery: 0, baro: 0 }; pollStats.slowLog = [];
 
-  const slowTasks = [
-    async () => {
+  const applyBoost = () => {
+    if (mapVal !== null && baroVal !== null) {
+      const boost = Math.max(0, (mapVal - baroVal) / 100);
+      updateBoost(boost);
+    }
+  };
+  // 중간/느린 층 — 배열 순서가 첫 채움 우선순위(동시 쿨다운 도달 시).
+  // 초기 last=-1e15(사실상 타임스탬프 0) → 첫 연결 직후 모든 항목이 곧바로 쿨다운 도달하지만 한 턴에 1개씩만 순차적으로 채운다.
+  const mapTask = { name: 'map', every: POLL_MAP_EVERY_MS, last: -1e15, run: async () => {
+      const v = await pid("0B", 1, a => a);
+      if (v !== null) { mapVal = v; applyBoost(); }
+    } };
+  const coolantTask = { name: 'coolant', every: POLL_COOLANT_EVERY_MS, last: -1e15, run: async () => {
       const v = await pid("05", 1, a => a - 40);
       updateCoolant(v);
-    },
-    async () => {
+    } };
+  const oilTask = { name: 'oil', every: POLL_OIL_EVERY_MS, last: -1e15, run: async () => {
+      const failsBefore = oilSession.vw.failStreak;
       await pollOilTemp();
-    },
-    async () => {
-      const v = await pid("0B", 1, a => a);
-      return v;
-    },
-    async () => {
-      const v = await pid("33", 1, a => a);
-      return v;
-    },
-    async () => {
-      const v = await pid("04", 1, a => Math.round(a * 100 / 255));
-      updateEngineLoad(v);
-    },
-    async () => {
+      // 조회가 실패해 연속 실패 횟수가 늘었으면(차단 전) 다음 재시도를 4 s 뒤로 당겨 3회 연속 실패를 빨리 판정한다.
+      // 성공 시에는 8 s 주기 그대로.
+      if (oilSession.vw.failStreak > failsBefore && !oilSession.vw.blocked) {
+        oilTask.last = performance.now() - (POLL_OIL_EVERY_MS - POLL_OIL_RETRY_MS);
+      }
+    } };
+  const batteryTask = { name: 'battery', every: POLL_BATTERY_EVERY_MS, last: -1e15, run: async () => {
       const v = await readVoltage();
       updateBattery(v);
-    }
-  ];
+    } };
+  const baroTask = { name: 'baro', every: POLL_BARO_EVERY_MS, last: -1e15, run: async () => {
+      const v = await pid("33", 1, a => a);
+      if (v !== null) { baroVal = v; applyBoost(); }
+    } };
+  const slowTasks = [mapTask, coolantTask, oilTask, batteryTask, baroTask];
 
   try {
     while (connected) {
+      // ── 빠른 층: 매 턴 속도 · RPM · 엔진부하 ──
       const speed = await pid("0D", 1, a => a);
+      pollStats.fast['0D']++; pollStats.turns++;
       if (speed !== null) updateSpeed(speed);
 
       const rpm = await pid("0C", 2, (a, b) => Math.round((a * 256 + b) / 4));
+      pollStats.fast['0C']++;
       if (rpm !== null) updateRpm(rpm);
 
-      try {
-        const t = slowTasks[slowIndex]();
-        slowIndex = (slowIndex + 1) % slowTasks.length;
-        const res = await t;
-        if (slowIndex === 3) mapVal = res;
-        if (slowIndex === 4) baroVal = res;
-        if (mapVal !== null && baroVal !== null) {
-          const boost = Math.max(0, (mapVal - baroVal) / 100);
-          updateBoost(boost);
+      const load = await pid("04", 1, a => Math.round(a * 100 / 255));
+      pollStats.fast['04']++;
+      updateEngineLoad(load);
+
+      // ── 중간/느린 층: 쿨다운이 끝난 항목 중 가장 오래 기다린 1개만 ──
+      const tNow = performance.now();
+      let pick = null, pickWait = -1;
+      for (const task of slowTasks) {
+        const wait = tNow - task.last;
+        if (wait >= task.every && wait > pickWait) { pick = task; pickWait = wait; }
+      }
+      if (pick) {
+        pick.last = tNow;
+        pollStats.slow[pick.name] = (pollStats.slow[pick.name] || 0) + 1;
+        pollStats.slowLog.push({ name: pick.name, t: Math.round(tNow) });
+        if (pollStats.slowLog.length > 96) pollStats.slowLog.shift();
+        try {
+          await pick.run();
+        } catch (err) {
+          log("PID sub(" + pick.name + "): " + err.message);
         }
-      } catch (err) {
-        log("PID sub: " + err.message);
       }
 
-      await delay(90);
+      await delay(POLL_REST_MS);
     }
   } catch (e) {
     log("Polling stopped: " + e.message);
@@ -3018,6 +3057,15 @@ window.__obdOilTest = {
   getStatusText: () => ($('oilSourceStatus') ? $('oilSourceStatus').textContent : '')
 };
 
+// 테스트용 노출 (v2.22.0 3층 우선순위 폴링 검증)
+window.__obdPollTest = {
+  config: {
+    restMs: POLL_REST_MS, mapMs: POLL_MAP_EVERY_MS, coolantMs: POLL_COOLANT_EVERY_MS,
+    oilMs: POLL_OIL_EVERY_MS, oilRetryMs: POLL_OIL_RETRY_MS, batteryMs: POLL_BATTERY_EVERY_MS, baroMs: POLL_BARO_EVERY_MS
+  },
+  getStats: () => JSON.parse(JSON.stringify(pollStats))
+};
+
 // --- 8. 화면 유지(WakeLock) & 풀스크린 & 제어 루틴 ---
 let autoRoutine = localStorage.getItem('obd_auto_routine') !== 'false';
 
@@ -3282,7 +3330,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.21.0"></script>
+<script src="./sound-engine.js?v=2.22.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;

@@ -1,7 +1,7 @@
-/* OBD2 Virtual Drive Sound Engine — v2.19.0 (02 Deep Horizon: 0–10 km/h warm low D3+A3 idle, ascending Dm9→Em9→F#m11→Gmaj9→A6/9, airy 100+ top pair, endless jazz/bossa cruise loop, lower-voice decel)
+/* OBD2 Virtual Drive Sound Engine — v2.22.0 (02 Deep Horizon: 시작 ‘탁’ 튐(220 Hz→화음 팬아웃) 제거 · 항속 후 재가속 코드/레벨 완만화; v2.19.0 사운드 디자인 유지)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01 & 03; Deep Horizon has its own 62 Hz)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
- * 02 Deep Horizon (preset 'future', v2.19.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
+ * 02 Deep Horizon (preset 'future', v2.22.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
  *    6 voices × dual detune (12 oscillators, choir harmonics 1..7), individual 3.8–5.2 Hz ±5.5c vibrato, and a
  *    THX micro-detune spread that converges with speed (±16c → ±2.4c at 70+ km/h). Speed climbs an ASCENDING
  *    chord progression (idle/Dm9 0–35 → Em9 35–60 → F#m11 60–80 → Gmaj9 80–100 → A6/9 100+, every voice rises
@@ -109,6 +109,24 @@
  *            lift-off) while v0–v2 carry the descent, −2.5 dB, −60 c, formant closes ×(1 − 0.85·decel) → Ooh; the chord
  *            target simply follows the falling speed through the zones (A6/9 → Gmaj9 → F#m11 → Em9 → Dm9 → idle D–A).
  *          - presets 01/03/04/05, the 22 s demo curve, UI and the v2.17.0 buffer/automation architecture untouched.
+ * v2.22.0: driver feedback (2026-12-30, smartphone speaker preview of 02 Deep Horizon): "탁. 탁. 튀는구간이 초반시작하고
+ *          가속시. 항속후 가속시에 들린다." — 22 s demo rendered sample-accurately in Chromium (44.1/48 kHz, real-time,
+ *          with main-thread jank) showed NO sample-level click (max |Δsample| stays 0.35–0.50× local RMS). The pops are
+ *          two fast transients inside the rendered waveform:
+ *          (1) 0–0.55 s start: buildBloom() initialised every oscillator at 220 Hz (mtof(57)) and the first apply glided
+ *              all 12 to the Dm9 chord with τ 0.25 s → dominant pitch slid 216.7 → 150 Hz in ~0.35 s (the audible idle
+ *              pair started a fifth too high). Now each oscillator is created at its own first-chord pitch (idle Dm9
+ *              [50,57,62,65,69,74]) with matching detune/driftDepth, so the first apply schedules no frequency/detune
+ *              events at all; the start is a pure fade-in (bloom gate τ 0.12 → 0.26 s, out τ 0.1 → 0.24 s,
+ *              voice gains τ 0.25 → 0.46 s while coasting).
+ *          (2) 12.38 s → 13.26 s (cruise → re-accel): the cruise random-chord pick (cruise entry 7.38 s + 5.0 s = 12.38 s)
+ *              lands 0.12 s before the demo restarts acceleration at 12.5 s, flipping the top three voices −1 semitone
+ *              with τ 0.25 s and flipping back +1 semitone at cruise exit 13.26 s, while accel +2.5 dB (τ 0.1 s), peel
+ *              release (top 3 ×0.65 → ×1, +3.7 dB) and the formant opening (τ 0.2 s) all stacked inside ~0.2 s.
+ *              Now: cruise chord / envelope glides use τ = 0.25 × (1 + 0.85·coast) ≈ 0.46 s (BLOOM_GLIDE_COAST_RELEASE);
+ *              accel response attack attA 0.12 → 0.30 s; out-gain τ 0.1 → 0.24 s; detune-bend τ 0.2 → 0.38 s; formant
+ *              openTau 0.2 → 0.32 s. Sound design, levels, chords, cruise loop, airy, decel response, presets 01/03/04/05,
+ *              the 22 s demo curve and the v2.17.0 buffer/automation architecture are unchanged.
  */
 (function (global) {
   'use strict';
@@ -295,7 +313,7 @@
     aahLpf: 880, aahLpfGain: 0.72,
     aahBp1: 1050, aahBp1Q: 2.2, aahBp1Gain: 0.62,
     aahBp2: 2200, aahBp2Q: 3.5, aahBp2Gain: 0.25,
-    openFloor: 0.12, openSpan: 0.88, openSpdRef: 90, openCoastCut: 0.65, openTau: 0.2
+    openFloor: 0.12, openSpan: 0.88, openSpdRef: 90, openCoastCut: 0.65, openTau: 0.32
   };
   const BLOOM_TAIL = [                             // cathedral stereo tail: 4 cross-fed taps per side [sec, gain]
     [[0.089, 0.28], [0.173, 0.22], [0.291, 0.16], [0.431, 0.11]],   // wet_L ← R
@@ -303,6 +321,7 @@
   ];
   const BLOOM_MIX = { dry: 0.76, wet: 0.40, hp: 62 };
   const BLOOM_GLIDE = 0.25;      // portamento time constant (s) for chord glide + voice envelope
+  const BLOOM_GLIDE_COAST_RELEASE = 0.85;   // v2.22.0: 항속 중 코드·음량 글라이드 시상수 배율(+85% → τ≈0.46 s) — 랜덤 코드 전환·재가속 직후 코드 되돌림을 완만하게
   const BLOOM_CRUISE = {
     band: 3.5, hold: 2.2, up: 8, down: 4,         // v2.19.0 cruise: steady within ±3.5 km/h for 2.2 s; exit on anchor +8 (accel) / −4 (decel)
     histWin: 0.70, hardBrake: 10.0,               // rolling speed window (s) · km/h/s — harder braking exits cruise
@@ -393,7 +412,7 @@
     loadFull: 15, rpmFull: 400,          // %/s and rpm/s slope ramp (v2.19.0: a real lift-off drops load 15–50 %/s, rpm 200–600/s)
     boostFull: 0.25,                     // bar/s slope ramp
     loadLowRef: 30, loadLowSpan: 20,     // % — "throttle shut" load level: ≤ 10 % → 1, ≥ 30 % → 0 (only while speed is falling)
-    attA: 0.12, relA: 0.90, attD: 0.18, relD: 0.70,   // attack / release time constants (s)
+    attA: 0.30, relA: 0.90, attD: 0.18, relD: 0.70,   // attack / release time constants (s) — v2.22.0: accel attack 0.12 → 0.30 s (재가속 때 +2.5 dB·포먼트 개방·peel 해제가 한꺼번에 튀지 않게)
     accelExit: 0.5, decelExit: 0.5,      // cruise exits when the accelerator / brake response crosses this
     telStale: 1.5                        // s — OBD telemetry considered fresh for this long
   };
@@ -653,12 +672,18 @@
     for (let h = 0; h < BLOOM_WAVE_HARM.length; h++) waveImag[h + 1] = BLOOM_WAVE_HARM[h] * BLOOM_WAVE_SCALE;
     const wave = ctx.createPeriodicWave(new Float32Array(waveImag.length), waveImag, { disableNormalization: true });
     const voices = [];
+    // v2.22.0: 오실레이터를 220 Hz(mtof(57))가 아니라 각 성부의 첫 화음(idle Dm9 [50,57,62,65,69,74])으로
+    // 바로 초기화한다. 이전에는 첫 apply가 12개를 220 Hz에서 제 음으로 τ0.25 s 글라이드시켜 시작 0~0.4초에
+    // 들리는 지배음이 220→150 Hz로 내려앉는 '탁' 튐이 있었다. detune/driftDepth도 0 km/h 정상값으로 맞춰
+    // 첫 apply에서 주파수·디튠 자동화 이벤트가 하나도 생기지 않게 한다(시작은 순수 게이트 페이드인만).
+    const idleMidis = BLOOM_CHORD_KEYS[0][1];
     for (let v = 0; v < 6; v++) {
       for (let di = 0; di < 2; di++) {
         const d = di === 0 ? -1 : 1;
         const osc = ctx.createOscillator();
         osc.setPeriodicWave(wave);
-        osc.frequency.value = mtof(57);
+        osc.frequency.value = mtof(idleMidis[v]);
+        osc.detune.value = d * (BLOOM_DRIFT_BASE_CENTS + BLOOM_SPREAD_CENTS * 0.65);
         const g = ctx.createGain(); g.gain.value = 0;
         const pan = ctx.createStereoPanner();
         pan.pan.value = clamp(BLOOM_VOICE_PANS[v] + d * BLOOM_DRIFT_PAN, -1, 1);
@@ -670,7 +695,7 @@
         // slow drift: 0.23 Hz ±jitter, depth = d × spread × 0.35 cents (spread collapses as speed rises)
         const drift = ctx.createOscillator(); drift.type = 'sine';
         drift.frequency.value = BLOOM_DRIFT_LFO_HZ * (0.91 + Math.random() * 0.18);
-        const driftDepth = ctx.createGain(); driftDepth.gain.value = d * BLOOM_SPREAD_CENTS * 0.35;
+        const driftDepth = ctx.createGain(); driftDepth.gain.value = d * (BLOOM_SPREAD_CENTS * 0.35);
         drift.connect(driftDepth); driftDepth.connect(osc.detune); drift.start(); oscs.push(drift);
         osc.connect(g); g.connect(pan); pan.connect(voiceMix); osc.start(); oscs.push(osc);
         voices.push({ v, d, osc, g, vibDepth, driftDepth });
@@ -817,6 +842,7 @@
    */
   const SYNTH_FADE = 0.12;        // gate time constant
   const SYNTH_RELEASE_MS = 800;   // fade finished before osc.stop() / disconnect
+  const BLOOM_FADE_IN = 0.26;     // v2.22.0: 02 Deep Horizon 전용 시작 게이트 페이드인(0.12 → 0.26 s, 01/03은 SYNTH_FADE 유지)
   const synthTimers = { avas: null, bloom: null, iconic: null };
 
   function synthRef(name) { return name === 'avas' ? avas : name === 'bloom' ? bloom : iconic; }
@@ -854,7 +880,7 @@
     try {
       const now = ctx.currentTime;
       s.bus.gain.cancelScheduledValues(now);
-      s.bus.gain.setTargetAtTime(1, now, SYNTH_FADE);
+      s.bus.gain.setTargetAtTime(1, now, name === 'bloom' ? BLOOM_FADE_IN : SYNTH_FADE);
     } catch (_) {}
   }
 
@@ -1343,13 +1369,16 @@
 
     // chord target — cosine-eased MIDI glide up the ascending progression; during cruise the random chord of the
     // locked zone root; while decelerating the target simply follows the falling speed (chord descends the zones)
+    // v2.22.0: 항속(코스트) 중에는 코드·음량 글라이드 시상수를 길게(τ 0.25 → 최대 0.25×1.85 ≈ 0.46 s) —
+    // 항속 중 랜덤 코드 변화와 재가속 직후의 크루즈 이탈(코드 되돌림)이 0.25 s 만에 툭 튀지 않게 완만하게.
+    const bGlide = BLOOM_GLIDE * (1 + BLOOM_GLIDE_COAST_RELEASE * bCoast);
     const bZone = bloomZoneName(bloomLive.coast ? bloomLive.anchor : spd);
     const bMidis = bloomLive.coast ? bloomCruiseChord(bloomLive.coastZone, bloomLive.varPick) : bloomMidiAt(spd);
     bloomLive.midis = bMidis;
     bloomLive.chord = bZone;
     for (let i = 0; i < bloom.voices.length; i++) {
       const vo = bloom.voices[i];
-      setP(bloom, vo.osc.frequency, mtof(bMidis[vo.v]), now, BLOOM_GLIDE);
+      setP(bloom, vo.osc.frequency, mtof(bMidis[vo.v]), now, bGlide);
     }
 
     // THX micro-detune convergence: ±16 cents loose idle → ±2.4 cents locked choir at 70+ km/h
@@ -1360,7 +1389,7 @@
     const bDriftLfo = bSpread * 0.35;
     for (let i = 0; i < bloom.voices.length; i++) {
       const vo = bloom.voices[i];
-      setP(bloom, vo.osc.detune, vo.d * bDriftBase + bBend, now, 0.2);   // v2.18.0: + drive-feel pitch bend (cents)
+      setP(bloom, vo.osc.detune, vo.d * bDriftBase + bBend, now, 0.38);   // v2.18.0: + drive-feel pitch bend (cents) — v2.22.0: τ 0.2 → 0.38 s
       setP(bloom, vo.driftDepth.gain, vo.d * bDriftLfo, now, 0.5);
     }
 
@@ -1394,7 +1423,7 @@
     bloomLive.airy = bAiry;
     for (let i = 0; i < bloom.voices.length; i++) {
       const vo = bloom.voices[i];
-      setP(bloom, vo.g.gain, bEnv[vo.v] * 0.5, now, BLOOM_GLIDE);
+      setP(bloom, vo.g.gain, bEnv[vo.v] * 0.5, now, bGlide);
     }
 
     // Ooh ↔ Aah formant crossfade: leans Aah with speed, relaxes toward Ooh while cruising; v2.18.0 drive feel opens
@@ -1414,7 +1443,7 @@
     // × v2.18.0 drive-feel gain (+2.5 dB accel / −2.5 dB lift-brake)
     const bLift = Math.pow(10, (BLOOM_LOW_LIFT_DB * (1 - smooth(0, BLOOM_LOW_LIFT_REF, spd))) / 20);
     const bIdleTrim = Math.pow(10, (-BLOOM_IDLE_TRIM_DB * (1 - smooth(BLOOM_IDLE_TRIM_FULL, BLOOM_IDLE_TRIM_END, spd))) / 20);
-    setP(bloom, bloom.out.gain, BLOOM_OUT * bLift * bIdleTrim * bDriveGain, now, 0.1);
+    setP(bloom, bloom.out.gain, BLOOM_OUT * bLift * bIdleTrim * bDriveGain, now, 0.24);   // v2.22.0: τ 0.1 → 0.24 s (가속 +2.5 dB·감속 −2.5 dB 완만하게)
     } // end bloom (02) block
 
     // 03 BMW i7 Iconic — pure speed-linked synth (linear interpolation across the 4 tuned marks)
