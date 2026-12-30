@@ -597,6 +597,66 @@ body.is-connected .bottom-controls{
   color:var(--text-dim);
   word-break:keep-all;
 }
+/* 오디오 버퍼 진단 (v2.23.0 AudioContext latency · playbackStats 언더런) */
+.audio-stats{
+  border-top:1px solid var(--panel-border);
+  padding-top:10px;
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  min-width:0;
+}
+.audio-stats-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:8px;
+  min-width:0;
+}
+.audio-stats-title{
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:var(--type-label-spacing);
+  color:var(--text-secondary);
+  white-space:nowrap;
+}
+.audio-stats-status{
+  font-size:10px;
+  font-weight:650;
+  line-height:1.35;
+  color:var(--text-secondary);
+  text-align:right;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.audio-stats-status.is-ok{ color:var(--mint); }
+.audio-stats-status.is-warn{ color:var(--amber); }
+.audio-stats-grid{
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  column-gap:10px;
+  row-gap:2px;
+  font-size:10px;
+  line-height:1.4;
+  min-width:0;
+}
+.audio-stats-k{
+  color:var(--text-dim);
+  font-weight:700;
+  white-space:nowrap;
+}
+.audio-stats-v{
+  color:var(--text-secondary);
+  font-family:var(--font-mono);
+  font-variant-numeric:tabular-nums;
+  text-align:right;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  min-width:0;
+}
 
 /* ========================================================
    ★ 세로 모드 (PORTRAIT) - 단일 그리드 정렬
@@ -1217,6 +1277,17 @@ body.is-connected .bottom-controls{
         <button class="btn oil-mode-btn" id="oilModeVw" type="button" role="radio" aria-checked="false" data-oil-mode="vw_mqb">VW 골프 7 수동 (22 11BE)</button>
       </div>
       <p class="oil-source-note">표준 015C가 응답하지 않고 VIN이 폭스바겐(WVW·WVG·WV1·WV2·3VW·1VW)일 때만 읽기 전용 22 11BE를 조회합니다. 현대·기아·GM 등 다른 제조사 차량에는 보내지 않습니다.</p>
+    </section>
+    <section class="audio-stats" id="audioStatsSection" aria-label="오디오 버퍼 진단">
+      <div class="audio-stats-head">
+        <span class="audio-stats-title">AUDIO BUFFER</span>
+        <span class="audio-stats-status" id="audioStatsStatus" aria-live="polite">대기 · 사운드 시작 후 측정</span>
+      </div>
+      <div class="audio-stats-grid">
+        <span class="audio-stats-k">버퍼 지연</span><span class="audio-stats-v" id="audioStatBase">—</span>
+        <span class="audio-stats-k">출력 지연</span><span class="audio-stats-v" id="audioStatOut">—</span>
+        <span class="audio-stats-k">언더런</span><span class="audio-stats-v" id="audioStatUnder">—</span>
+      </div>
     </section>
     <pre id="diagnosticsBox"></pre>
   </div>
@@ -1846,6 +1917,62 @@ function setOilStatus(text, tone){
   if (!el) return;
   el.textContent = text;
   el.className = 'oil-source-status' + (tone ? ' is-' + tone : '');
+}
+
+// v2.23.0: AUDIO BUFFER 진단 읽기 (VirtualDriveSound.getAudioStats — AudioContext latency + playbackStats 언더런)
+let audioStatsTimer = null;
+function updateAudioStats(){
+  const S = window.VirtualDriveSound;
+  const st = (S && typeof S.getAudioStats === 'function') ? S.getAudioStats() : null;
+  const statusEl = $('audioStatsStatus');
+  const baseEl = $('audioStatBase');
+  const outEl = $('audioStatOut');
+  const underEl = $('audioStatUnder');
+  if (!statusEl || !baseEl || !outEl || !underEl) return;
+  if (!st || !st.contextCreated) {
+    statusEl.textContent = '대기 · 사운드 시작 후 측정';
+    statusEl.className = 'audio-stats-status';
+    baseEl.textContent = '—';
+    outEl.textContent = '—';
+    underEl.textContent = '—';
+    return;
+  }
+  baseEl.textContent = st.baseLatencyMs !== null ? st.baseLatencyMs + ' ms' : '—';
+  outEl.textContent = st.outputLatencyMs !== null ? st.outputLatencyMs + ' ms' : '—';
+  if (!st.playbackStatsSupported) {
+    statusEl.textContent = '언더런 통계 미지원';
+    statusEl.className = 'audio-stats-status';
+    underEl.textContent = '미지원';
+    return;
+  }
+  const ev = st.underrunEvents;
+  const ms = st.underrunMs;
+  if (ev === null || ms === null) {
+    statusEl.textContent = '측정 중';
+    statusEl.className = 'audio-stats-status';
+    underEl.textContent = '측정 중…';
+  } else {
+    underEl.textContent = ev + '회 · ' + ms + ' ms';
+    if (ev > 0) {
+      statusEl.textContent = '언더런 ' + ev + '회 · ' + ms + ' ms';
+      statusEl.className = 'audio-stats-status is-warn';
+    } else {
+      statusEl.textContent = '정상 · 언더런 없음';
+      statusEl.className = 'audio-stats-status is-ok';
+    }
+  }
+}
+function setAudioStatsPolling(on){
+  if (audioStatsTimer !== null) { clearInterval(audioStatsTimer); audioStatsTimer = null; }
+  updateAudioStats();
+  if (on) {
+    audioStatsTimer = setInterval(() => {
+      if (!$('settingsModal').classList.contains('open')) {
+        clearInterval(audioStatsTimer); audioStatsTimer = null; return;
+      }
+      updateAudioStats();
+    }, 1000);
+  }
 }
 
 function updateOilSourceUI(){
@@ -3220,10 +3347,10 @@ $('quickWakeBtn').onclick = toggleWakeLock;
 $('fullscreenBtn').onclick = toggleFullscreen;
 $('wakeLockBtn').onclick = toggleWakeLock;
 
-$('openSettingsBtn').onclick = () => { updateOilSourceUI(); $('settingsModal').classList.add('open'); };
-$('closeSettingsBtn').onclick = () => $('settingsModal').classList.remove('open');
+$('openSettingsBtn').onclick = () => { updateOilSourceUI(); setAudioStatsPolling(true); $('settingsModal').classList.add('open'); };
+$('closeSettingsBtn').onclick = () => { setAudioStatsPolling(false); $('settingsModal').classList.remove('open'); };
 $('settingsModal').onclick = e => {
-  if (e.target === $('settingsModal')) $('settingsModal').classList.remove('open');
+  if (e.target === $('settingsModal')) { setAudioStatsPolling(false); $('settingsModal').classList.remove('open'); }
 };
 
 $('toggleLogBtn').onclick = () => {
@@ -3330,7 +3457,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.22.0"></script>
+<script src="./sound-engine.js?v=2.23.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;

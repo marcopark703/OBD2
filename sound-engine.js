@@ -1,4 +1,4 @@
-/* OBD2 Virtual Drive Sound Engine — v2.22.0 (02 Deep Horizon: 시작 ‘탁’ 튐(220 Hz→화음 팬아웃) 제거 · 항속 후 재가속 코드/레벨 완만화; v2.19.0 사운드 디자인 유지)
+/* OBD2 Virtual Drive Sound Engine — v2.23.0 (오디오 버퍼 150 ms · Engine_Sim 재시도 가능 · playbackStats 진단; v2.22.0 사운드 디자인 유지)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01 & 03; Deep Horizon has its own 62 Hz)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Deep Horizon (preset 'future', v2.22.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
@@ -127,6 +127,19 @@
  *              accel response attack attA 0.12 → 0.30 s; out-gain τ 0.1 → 0.24 s; detune-bend τ 0.2 → 0.38 s; formant
  *              openTau 0.2 → 0.32 s. Sound design, levels, chords, cruise loop, airy, decel response, presets 01/03/04/05,
  *              the 22 s demo curve and the v2.17.0 buffer/automation architecture are unchanged.
+ * v2.23.0: driver-approved reliability/diagnostics bundle — no sound-design change (02 Deep Horizon's 36 oscillators,
+ *          every preset 01–05, the 22 s demo curve, theme.css and vendor/ are untouched):
+ *          - AudioContext latencyHint 'playback' → numeric 0.15 (150 ms, MDN latencyHint spec). Measured baseLatency
+ *            ≈ 151 ms in Chromium — more headroom for the AudioWorklet/GC spikes on Android Chrome / Samsung Browser.
+ *          - Engine_Sim (04 Muscle V8 / 05 Harley V-Twin) failure is no longer a permanent per-session lockout (es.blocked):
+ *            a failed module import or init/start/update error arms an exponential retry cooldown (2 s → 4 → 8 → 15 s cap)
+ *            that retries automatically while the preset is still powered/selected, and an explicit preset re-select /
+ *            power toggle / demo start retries immediately. es.error is cleared when init succeeds. Attempts are counted
+ *            in getState() (esAttempts / esFailures / esRetryInMs).
+ *          - getAudioStats() (+ getState().audio) exposes contextCreated, baseLatencyMs / outputLatencyMs and, where the
+ *            browser supports AudioContext.playbackStats (Chrome 140+), underrunEvents / underrunMs / totalDurationMs /
+ *            averageLatencyMs — every field optional-chained, null when unsupported. Settings modal adds a compact
+ *            AUDIO BUFFER readout.
  */
 (function (global) {
   'use strict';
@@ -488,27 +501,64 @@
     }
   };
 
-  let esModule = null, esImportPromise = null, esWarned = false;
+  let esModule = null, esImportPromise = null, esImportFailed = false, esWarned = false;
+  const ES_RETRY_BASE_MS = 2000;      // v2.23.0: first automatic Engine_Sim retry after a failure (doubles each time)
+  const ES_RETRY_MAX_MS = 15000;      // v2.23.0: backoff cap — a broken Engine_Sim costs at most one attempt per 15 s
   const es = {
-    active: false, key: null, sim: null, token: 0, timer: null, ready: false, error: null, blocked: false,
+    active: false, key: null, sim: null, token: 0, timer: null, ready: false, error: null,
+    attempts: 0, failures: 0, nextRetryAt: 0, retryTimer: null,   // v2.23.0: retry cooldown replaces the permanent `blocked` lockout
     lastMs: 0, hist: [], dvSm: 0, simSlopeSm: 0, prevSim: 0, thrSm: 0, brkSm: 0, errI: 0, gearCmd: 1,
     rpm: 0, simSpeed: 0, gear: 1, gearCount: 6, throttle: 0, brake: 0,
     load: 0, overrun: 0, phase: '', shifting: false, worklet: false, coasting: false, lastTrim: null
   };
 
+  /* v2.23.0: per-attempt failure bookkeeping — records the error, grows the cooldown (2 s · 4 s · 8 s · 15 s cap). */
+  function noteEngineSimFailure(err) {
+    es.error = String((err && err.message) || err || 'engine-sim-error');
+    es.failures++;
+    const delay = Math.min(ES_RETRY_MAX_MS, ES_RETRY_BASE_MS * Math.pow(2, es.failures - 1));
+    es.nextRetryAt = performance.now() + delay;
+    return delay;
+  }
+
+  function clearEngineSimRetry() {
+    if (es.retryTimer !== null) { clearTimeout(es.retryTimer); es.retryTimer = null; }
+  }
+
+  /* Automatic retry once the cooldown has elapsed, but only while an Engine_Sim preset is still powered/selected. */
+  function scheduleEngineSimRetry() {
+    if (es.retryTimer !== null || !ctx) return;
+    const wait = Math.max(0, es.nextRetryAt - performance.now());
+    es.retryTimer = setTimeout(() => {
+      es.retryTimer = null;
+      if (!ctx) return;
+      if (!(state.power || demoTimer !== null)) return;
+      if (state.preset !== 'v8' && state.preset !== 'harley') return;
+      syncEngineSim(true);
+    }, wait + 25);
+  }
+
+  /* Explicit user action (preset re-select / power toggle / demo) bypasses the cooldown and retries right away. */
+  function allowEngineSimRetryNow() {
+    es.nextRetryAt = 0;
+    clearEngineSimRetry();
+    if (esImportFailed) { esImportPromise = null; esImportFailed = false; }
+  }
+
   function loadEngineSim() {
     if (esModule) return Promise.resolve(esModule);
-    if (!esImportPromise) {
+    if (!esImportPromise || esImportFailed) {
+      esImportFailed = false;
       let url = ENGINE_SIM_URL;
       try { url = new URL(ENGINE_SIM_URL, document.baseURI).href; } catch (_) {}
       esImportPromise = import(url)
         .then(m => { esModule = m; return m; })
         .catch(err => {
-          es.error = String((err && err.message) || err);
-          es.blocked = true;
+          esImportFailed = true;                          // v2.23.0: a later attempt re-imports (no permanent failure)
+          noteEngineSimFailure(err);
           if (!esWarned) {
             esWarned = true;
-            console.warn('[OBD2] Engine_Sim unavailable — 04 Muscle V8 / 05 Harley V-Twin will stay silent; presets 01–03 are unaffected.', err);
+            console.warn('[OBD2] Engine_Sim unavailable — 04 Muscle V8 / 05 Harley V-Twin will retry shortly; presets 01–03 are unaffected.', err);
           }
           return null;
         });
@@ -940,10 +990,11 @@
       return;
     }
     if (es.active && es.key === state.preset) return;       // already running / activating this engine
-    if (es.blocked) return;                                  // Engine_Sim unavailable/unrecoverable this session
+    if (performance.now() < es.nextRetryAt) return;          // v2.23.0: retry cooldown after a failed attempt (no 40 ms retry spam)
     if (es.active) deactivateEngineSim();
     const cfg = ES_PRESETS[state.preset];
     es.active = true; es.key = state.preset; es.ready = false;
+    es.attempts++;
     es.hist = []; es.dvSm = 0; es.simSlopeSm = 0; es.prevSim = 0; es.thrSm = 0; es.brkSm = 0; es.errI = 0;
     es.gearCmd = 1; es.rpm = 0; es.simSpeed = 0; es.gear = 1; es.gearCount = cfg.gearRatios.length;
     es.load = 0; es.overrun = 0; es.phase = ''; es.shifting = false; es.worklet = false; es.coasting = false;
@@ -952,17 +1003,24 @@
     loadEngineSim().then(mod => {
       if (token !== es.token) return;                       // preset/power changed while the module loaded
       if (!mod || typeof mod.EngineSim !== 'function') {
+        if (!esImportFailed) noteEngineSimFailure('engine-sim-missing');
         es.error = es.error || 'engine-sim-missing';
-        es.active = false; es.key = null; es.ready = false; es.blocked = true;
+        es.active = false; es.key = null; es.ready = false;
+        scheduleEngineSimRetry();
         return;
       }
       createEngineSim(cfg, mod, token).catch(e => {
-        es.error = String((e && e.message) || e);
-        es.blocked = true;
-        console.warn('[OBD2] Engine_Sim init error', e);
-        deactivateEngineSim();
+        failEngineSim(e, '[OBD2] Engine_Sim init error');
       });
     });
+  }
+
+  /* v2.23.0: a failed attempt drops the sim, keeps es.error visible, arms the cooldown and schedules the retry. */
+  function failEngineSim(err, warnMsg) {
+    noteEngineSimFailure(err);
+    if (warnMsg) console.warn(warnMsg, err);
+    deactivateEngineSim();
+    scheduleEngineSimRetry();
   }
 
   async function createEngineSim(cfg, mod, token) {
@@ -986,10 +1044,8 @@
       if (cfg.peakTorqueRpm) sim.setParam('engine.peakTorqueRpm', cfg.peakTorqueRpm);
       sim.setAutoShift(false);                                // the OBD virtual gearbox owns the shifts
     } catch (e) {
-      es.error = String((e && e.message) || e);
-      es.blocked = true;
-      console.warn('[OBD2] Engine_Sim setup failed — V8/V-Twin silent', e);
-      deactivateEngineSim();
+      if (sim) { try { sim.dispose(); } catch (_) {} }
+      failEngineSim(e, '[OBD2] Engine_Sim setup failed — V8/V-Twin silent; retrying');
       return;
     }
     es.sim = sim;
@@ -998,14 +1054,13 @@
     try {
       await sim.start();                                      // resumes ctx (if needed) + loads combustion-worklet
     } catch (e) {
-      es.error = String((e && e.message) || e);
-      es.blocked = true;
-      console.warn('[OBD2] Engine_Sim start failed', e);
-      deactivateEngineSim();
+      failEngineSim(e, '[OBD2] Engine_Sim start failed');
       return;
     }
     if (token !== es.token) { try { sim.dispose(); } catch (_) {} return; }
     es.ready = true;
+    es.error = null; es.failures = 0; es.nextRetryAt = 0;    // v2.23.0: a healthy init clears the failure state
+    clearEngineSimRetry();
     es.lastMs = performance.now();
     try {
       const n = ctx.currentTime;
@@ -1102,10 +1157,7 @@
       sim.setBrake(es.brkSm);
       sim.update(dt);
     } catch (e) {
-      es.error = String((e && e.message) || e);
-      es.blocked = true;
-      console.warn('[OBD2] Engine_Sim update failed — stopping V8/V-Twin engine sim', e);
-      deactivateEngineSim();
+      failEngineSim(e, '[OBD2] Engine_Sim update failed — stopping V8/V-Twin engine sim');
       return;
     }
 
@@ -1118,13 +1170,17 @@
     es.coasting = decel && es.thrSm < 0.05;
   }
 
+  const AUDIO_LATENCY_HINT = 0.15;   // v2.23.0: AudioContext buffer headroom in seconds (150 ms)
+
   function ensureAudio() {
     if (ctx) { kickAudio(); return; }
     const AC = global.AudioContext || global.webkitAudioContext;
     if (!AC) return;
     // v2.17.0: 'interactive' is the smallest buffer Android Chrome offers (a regular source of underruns
-    // with the Engine_Sim graph); 'playback' gives the audio thread a much larger safety margin.
-    ctx = new AC({ latencyHint: 'playback' });
+    // with the Engine_Sim graph); 'playback' gave the audio thread a much larger safety margin.
+    // v2.23.0: numeric 150 ms latencyHint (MDN spec) — explicit headroom against AudioWorklet/GC dropouts
+    // (measured baseLatency ≈ 151 ms in Chromium).
+    ctx = new AC({ latencyHint: AUDIO_LATENCY_HINT });
 
     hpf = ctx.createBiquadFilter();
     hpf.type = 'highpass';
@@ -1503,6 +1559,7 @@
   function setPower(on) {
     state.power = !!on;
     if (state.power) {
+      allowEngineSimRetryNow();   // v2.23.0: explicit power-on retries a failed Engine_Sim init immediately
       ensureAudio();
       apply(true);
     } else {
@@ -1521,6 +1578,7 @@
     if (!PRESETS.includes(p)) return;
     state.preset = p;
     savePref('preset', p);
+    if (p === 'v8' || p === 'harley') allowEngineSimRetryNow();   // v2.23.0: explicit re-select retries immediately
     apply(true);
     emit();
   }
@@ -1577,6 +1635,7 @@
   }
 
   function runDemo(onDone) {
+    allowEngineSimRetryNow();   // v2.23.0: explicit demo start retries a failed Engine_Sim init immediately
     ensureAudio();
     stopDemo();
     // v2.18.0: a demo starting from whatever speed was last shown (e.g. OBD 80 km/h) must not read as a
@@ -1596,6 +1655,32 @@
       state.speed = demoCurveSpeed(t);
       apply(true);
     }, 40);
+  }
+
+  /* v2.23.0: read-only AudioContext buffer diagnostics.
+   * AudioPlaybackStats (experimental, Chrome 140+): ctx.playbackStats → { underrunEvents, underrunDuration (s),
+   * totalDuration (s), averageLatency / minimumLatency / maximumLatency (s) } — live, refreshed once a second.
+   * Every field is optional-chained; unsupported browsers get null / false instead of throwing. */
+  function getAudioStats() {
+    const out = {
+      contextCreated: !!ctx,
+      latencyHintMs: Math.round(AUDIO_LATENCY_HINT * 1000),
+      baseLatencyMs: null, outputLatencyMs: null, averageLatencyMs: null,
+      playbackStatsSupported: false, underrunEvents: null, underrunMs: null, totalDurationMs: null
+    };
+    if (!ctx) return out;
+    try { if (Number.isFinite(ctx.baseLatency)) out.baseLatencyMs = Math.round(ctx.baseLatency * 1000); } catch (_) {}
+    try { if (Number.isFinite(ctx.outputLatency)) out.outputLatencyMs = Math.round(ctx.outputLatency * 1000); } catch (_) {}
+    let ps = null;
+    try { ps = ctx.playbackStats || null; } catch (_) {}
+    if (ps) {
+      out.playbackStatsSupported = true;
+      try { if (Number.isFinite(ps.underrunEvents)) out.underrunEvents = ps.underrunEvents; } catch (_) {}
+      try { if (Number.isFinite(ps.underrunDuration)) out.underrunMs = Math.round(ps.underrunDuration * 1000); } catch (_) {}
+      try { if (Number.isFinite(ps.totalDuration)) out.totalDurationMs = Math.round(ps.totalDuration * 1000); } catch (_) {}
+      try { if (Number.isFinite(ps.averageLatency)) out.averageLatencyMs = Math.round(ps.averageLatency * 1000); } catch (_) {}
+    }
+    return out;
   }
 
   function getState() {
@@ -1657,6 +1742,10 @@
       esCoasting: esOn ? es.coasting : false,
       esWorklet: esOn ? es.worklet : false,
       esError: es.error || null,
+      esAttempts: es.attempts,                                 // v2.23.0: Engine_Sim init attempts (diagnostics)
+      esFailures: es.failures,                                 // v2.23.0: consecutive failures (0 = healthy)
+      esRetryInMs: es.nextRetryAt > performance.now() ? Math.ceil(es.nextRetryAt - performance.now()) : 0,
+      audio: getAudioStats(),                                  // v2.23.0: AudioContext latency + playbackStats underrun readout
       // v2.17.0 diagnostics: on-demand 01–03 synth lifecycle + AudioParam automation dedupe counters
       synthsOn: { avas: !!(avas && avas.on), bloom: !!(bloom && bloom.on), iconic: !!(iconic && iconic.on) },
       liveOscs: (avas ? avas.oscs.length : 0) + (bloom ? bloom.oscs.length : 0) + (iconic ? iconic.oscs.length : 0),
@@ -1672,6 +1761,7 @@
 
   global.addEventListener('pagehide', () => {
     stopDemo();
+    clearEngineSimRetry();
     deactivateEngineSim();
     suspendAudio();
   });
@@ -1686,7 +1776,7 @@
   }
 
   global.VirtualDriveSound = {
-    getState, onChange,
+    getState, getAudioStats, onChange,
     setPower, togglePower,
     setPreset, setVolume, setFadeSpeed,
     setSpeed, setTelemetry,
