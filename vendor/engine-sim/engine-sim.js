@@ -58,7 +58,9 @@ export class EngineSim {
     if (WORKLET_READY.has(ctx)) return Promise.resolve(true);
     if (!ctx || !ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return Promise.resolve(false);
     if (!WORKLET_LOADING.has(ctx)) {
-      WORKLET_LOADING.set(ctx, ctx.audioWorklet.addModule(new URL('./combustion-worklet.js', import.meta.url))
+      // v2.24.0: version-tagged URL — the worklet source changed (envelope recurrence, no per-sample exp),
+      // so Android Chrome must not serve a previously cached combustion-worklet.js. Keep in sync with sw.js FILES.
+      WORKLET_LOADING.set(ctx, ctx.audioWorklet.addModule(new URL('./combustion-worklet.js?v=2.24.0', import.meta.url))
         .then(() => { WORKLET_READY.add(ctx); return true; })
         .catch((e) => { console.warn('[engine-sim] combustion worklet unavailable, using wavetables', e); return false; }));
     }

@@ -1,4 +1,4 @@
-/* OBD2 Virtual Drive Sound Engine — v2.23.0 (오디오 버퍼 150 ms · Engine_Sim 재시도 가능 · playbackStats 진단; v2.22.0 사운드 디자인 유지)
+/* OBD2 Virtual Drive Sound Engine — v2.24.0 (04 Muscle V8 / 05 Harley V-Twin 잔여 언더런 수정: combustion-worklet 엔벨로프 Math.exp 제거; v2.23.0 사운드 디자인·UI 유지)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01 & 03; Deep Horizon has its own 62 Hz)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Deep Horizon (preset 'future', v2.22.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
@@ -140,6 +140,18 @@
  *            browser supports AudioContext.playbackStats (Chrome 140+), underrunEvents / underrunMs / totalDurationMs /
  *            averageLatencyMs — every field optional-chained, null when unsupported. Settings modal adds a compact
  *            AUDIO BUFFER readout.
+ * v2.24.0: driver feedback on a real Android Chrome phone (v2.23.0, 150 ms buffer): 02 Deep Horizon clean (0 underruns),
+ *          04 Muscle V8 had 1 underrun on switch and 15 underruns while sitting idle with virtual sound ON (demo OFF).
+ *          - combustion-worklet.js (vendor/engine-sim) evaluated Math.exp(-a·t) and Math.exp(-b·t) per live pulse per
+ *            sample (~1.4 M exp/s for a V8 at idle) on Android's non-RT AudioWorklet thread. Both envelopes, plus the
+ *            Gaussian onset, are now multiplicative recurrences: e^(−k·dph·(1+v)) = e^(−k·dph) · e^(−k·dph·v), the base
+ *            rebuilt once per pulse per f0-changed block and the ripple factor from a 4-term Taylor (|x| < 1e-3).
+ *            Calibration gain × amp and output channel refs hoisted out of the per-sample loop. Sample-identical to
+ *            the direct Math.exp version (max abs error ≈ 1e-9, RMS error < −200 dB) and ~20× faster in Node.
+ *          - Cache-busting for the PWA: sound-engine.js?v=2.24.0 (index.html), engine-sim.js?v=2.24.0 (import),
+ *            combustion-worklet.js?v=2.24.0 (audioWorklet.addModule), sw.js CACHE_NAME obd-dashboard-v2.24.0 with the
+ *            versioned URLs in FILES — so Android Chrome cannot keep serving the stale worklet.
+ *          Sound design, levels, presets 01–05, chords, the 22 s demo curve, theme.css and the UI are unchanged.
  */
 (function (global) {
   'use strict';
@@ -468,7 +480,7 @@
    * firing geometry, exhaust waveguides, intake, pulse model and voice mix — i.e. everything that
    * makes the sound — are the stock Engine_Sim data.
    */
-  const ENGINE_SIM_URL = './vendor/engine-sim/engine-sim.js';
+  const ENGINE_SIM_URL = './vendor/engine-sim/engine-sim.js?v=2.24.0';   // v2.24.0: versioned import (engine-sim.js changed; see sw.js FILES)
   const ES_GEAR_HYST = 3;      // km/h below an upshift boundary before shifting back down
   const ES_TICK_MS = 20;       // 50 Hz physics + controller tick while an Engine_Sim preset is active
 

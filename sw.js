@@ -1,10 +1,10 @@
-const CACHE_NAME = "obd-dashboard-v2.23.0";
+const CACHE_NAME = "obd-dashboard-v2.24.0";
 const FILES = [
   "./",
   "./index.html",
   "./theme.css",
-  "./sound-engine.js",
-  "./vendor/engine-sim/engine-sim.js",
+  "./sound-engine.js?v=2.24.0",
+  "./vendor/engine-sim/engine-sim.js?v=2.24.0",
   "./vendor/engine-sim/profiles.js",
   "./vendor/engine-sim/presets.js",
   "./vendor/engine-sim/pulse.js",
@@ -16,7 +16,7 @@ const FILES = [
   "./vendor/engine-sim/gearbox.js",
   "./vendor/engine-sim/shift.js",
   "./vendor/engine-sim/fx.js",
-  "./vendor/engine-sim/combustion-worklet.js",
+  "./vendor/engine-sim/combustion-worklet.js?v=2.24.0",
   "./assets/preset-glide.jpg",
   "./assets/preset-synth.jpg",
   "./assets/preset-iconic.jpg",
