@@ -1,4 +1,4 @@
-/* OBD2 Virtual Drive Sound Engine — v2.26.0 (가상 사운드 전원 ON 즉시 깨우기: AudioContext resume 완료 후 apply 재실행; v2.24.0 사운드 디자인·레벨 유지)
+/* OBD2 Virtual Drive Sound Engine — v2.26.1 (항속 변주·01 바람 감쇄·03 삐익 수정·06 대기 멜로디; v2.26.0 사운드 디자인·레벨 유지)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01 & 03; Deep Horizon has its own 62 Hz)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Deep Horizon (preset 'future', v2.22.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
@@ -8,7 +8,7 @@
  *    or holds). Idle 0–10 km/h = only the two LOWER voices v0 D3 + v1 A3 (warm, quiet); v2–v5 open 10–24 km/h
  *    ('웅' bloom); above 100 km/h only the top two float softly (airy Ooh); decel = upper voices cut, lower three
  *    carry the descending chord. Cruise (steady speed) = endless random jazz/bossa chord loop on the locked zone
- *    root (every 5 s, never the same twice in a row, no reset dip). Real-time Ooh ↔ Aah formant crossfade per channel,
+ *    root (every 3.5 s since v2.26.1, never the same twice in a row, no reset dip). Real-time Ooh ↔ Aah formant crossfade per channel,
  *    cathedral stereo tail (4 cross-fed taps), own 62 Hz HPF.
  * 03 BMW i7 Iconic: 100% pure Web Audio speed-linked synth (Sub + Dm9/Fmaj7 pad + rising streaks)
  *    4 user-tuned marks linearly interpolated over normalized speed (0.10 / 0.50 / 0.85 / 1.00)
@@ -177,6 +177,37 @@
  *            engine voice, step tightens with speed), brief 3-note sparkle on brisk acceleration (≥3 s cooldown),
  *            silent at 0 km/h. buildRetro()/releaseSynth('retro') lifecycle matches 01–03.
  *          - UI: header 6 STYLES, 6th card 8-Bit Retro Racer (2×3 grid), retro power subtitle like 01–03.
+ * v2.26.1: driver feedback (2026-12-31, in-car) — coast/cruise liveliness + 01 wind + 03 accel whistle + 06 idle:
+ *          - shared 01/03/06 cruise detector (FEEL): ±3.5 km/h held 1.5 s (was ±2.5 / 2.0 s), exit on anchor +8 / −4 km/h,
+ *            accel / decel response ≥ 0.5 or hard braking (> 10 km/h/s); cruise random step 3.5 s (never the same twice).
+ *          - 01 Electric Glide: AVAS_TUNE.turbLevel 0.36 → 0.10 (turbine/wind noise ≈ 11.8 % → ≈ 3–4 % of engine RMS —
+ *            subtle texture only, no in-cabin rushing wind). Cruise (coasting) root-locked harmonic variation: while
+ *            cruising the 5th motor body (bodyOsc, triangle 1.5× root) glides over τ 0.38 s across a 6-color pool
+ *            (P5 base · m3 · M3 · P4 · M6 · neutral 5th, AVAS_CRUISE_INTERVALS) every 3.5 s on the locked root (bodySub
+ *            root unchanged). High-speed airy hold (98–112 km/h, AVAS_AIRY, matching 02 Deep Horizon): the Highway-100
+ *            fade-to-silence is removed — lower Shepard layers (pos ≤ bell centre) + body/punch trim to 0 while the
+ *            upper 1–2 Shepard layers float softly at ×0.60 (never silent, never fatiguing at 100+ km/h).
+ *          - 02 Deep Horizon: BLOOM_CRUISE.hold 2.2 → 1.5 s · step 5.0 → 3.5 s (livelier jazz/bossa chord cycling —
+ *            enters cruise sooner on real roads and inside the 22 s demo) · BLOOM_FORMANT.openCoastCut 0.65 → 0.38 ·
+ *            BLOOM_CRUISE.peelTop 0.35 → 0.22 so the 11 chord colors shine clearly while staying relaxed. Glide coast
+ *            release 0.85 kept (τ ≈ 0.46 s) — re-accel transition stays pop-free (verified 12.4–13.4 s).
+ *          - 03 BMW i7 Iconic: ICONIC_AIRY streak amplitudes halved (A5 0.045 → 0.0225, E6 0.032 → 0.016, D6 0.022 →
+ *            0.011), ICONIC_TUNE.lpMax 3,800 → 2,800 Hz and driveLpUp 0.10 → 0.05 — rapid acceleration after cruise
+ *            no longer shrills ("삐익"). subOscs counter-pitch untouched. Cruise root-locked quality cycle every 3.5 s
+ *            (ICONIC_CRUISE_QUALITIES: Dm9 base · Dm7 · Dmaj9 · Dsus4 · D6/9, semitone offsets over the 9 pad voices,
+ *            τ 0.38 s, never the same twice). High-speed airy hold (98–112 km/h, ICONIC_AIRY_HOLD): the bright airy
+ *            streaks fade instead of staying open — sub/streak trimmed, low/mid pad voices trimmed to 0, only the top
+ *            3 silky pad voices (F4 · A4 · D5 with their string blend) float softly at ×0.60.
+ *          - 06 8-Bit Retro Racer: (a) idle standby melody — when power === true and speed < 2 km/h, a very quiet slow
+ *            original tick-tock-tick-tock 25 % pulse (D5 · A4 · D5 · F♯4, 1.15 s per note, 1,200 Hz lowpass,
+ *            ≈ −36 … −38 dBFS RMS at vol 0.7) fades in on its own standby bus and fades out smoothly as soon as
+ *            speed ≥ 2 km/h or power === false. (b) cruise random arpeggio: every 3.5 s cycles among 4 original
+ *            D-rooted patterns (RETRO_ARP_PATTERNS: D major base · D minor · D sus4 · D6, never the same twice).
+ *            (c) 02-style 3-state response: accel +1.5 dB & filter opens slightly · cruise steady · decel −2.0 dB &
+ *            filter tucks down · high-speed 98–112 km/h airy hold: bass/square trimmed, upper arpeggio floats lightly.
+ *          - index.html: sound-engine.js?v=2.26.1; retro power subtitle 'ON · 대기 멜로디' at 0 km/h.
+ *          - sw.js: CACHE_NAME obd-dashboard-v2.26.1 + ./sound-engine.js?v=2.26.1 (engine-sim/combustion-worklet
+ *            2.24.0 and preset-retro.png kept). 04/05, vendor/engine-sim/*, AUDIO_LATENCY_HINT unchanged.
  */
 (function (global) {
   'use strict';
@@ -254,7 +285,8 @@
    * (when telemetry is fresh; the sound demo falls back to speed slope only).
    *   accel : speed slope above accelOn → 1 at accelFull (plus load↑ rpm↑ boost↑ from OBD)
    *   decel : speed slope below −decelOn → 1 at −decelFull (downhill mismatch held to ≤20 % via spdFall gate)
-   *   cruise: speed steady within ±2.5 km/h for 2.0 s (exits on anchor +6 / −4 km/h, accel/decel ≥ 0.5)
+   *   cruise: speed steady within ±3.5 km/h for 1.5 s (v2.26.1; exits on anchor +8 / −4 km/h, accel/decel ≥ 0.5,
+   *           or hard braking > 10 km/h/s) — same shape as 02 Deep Horizon BLOOM_CRUISE
    * Envelope time constants τ 0.24–0.26 s — gentle, zero pops.
    */
   const FEEL = {
@@ -263,7 +295,8 @@
     attA: 0.24, relA: 0.26, attD: 0.24, relD: 0.26,
     histWin: 0.70, telStale: 1.5,
     loadFull: 15, rpmFull: 400, boostFull: 0.25, spdFallFull: 1.5, loadLowRef: 30, loadLowSpan: 20,
-    cruiseBand: 2.5, cruiseHold: 2.0, cruiseUp: 6, cruiseDown: 4,
+    cruiseBand: 3.5, cruiseHold: 1.5, cruiseUp: 8, cruiseDown: 4,   // v2.26.1: ±3.5 km/h held 1.5 s · exit anchor +8 / −4
+    cruiseStep: 3.5, cruiseHardBrake: 10.0,                         // v2.26.1: cruise random variation every 3.5 s · hard brake exit
     cruiseUpTau: 0.8, cruiseDownTau: 0.4,
     accelExit: 0.5, decelExit: 0.5
   };
@@ -273,16 +306,32 @@
     lpMin: 420, lpMax: 3600,                          // lowpass ceiling 2.15 kHz → 3,600 Hz
     hsFreq: 2300, hsGain: -2.5,                       // gentle high-shelf −2.5 dB @ 2,300 Hz
     width: 0.28,                                      // ~28 % stereo width (M/S cross-feed matrix)
-    turbHzLo: 350, turbHzHi: 1400, turbQ: 1.15, turbLevel: 0.36,   // bandpass turbine noise/shimmer (calibrated ≈ 10–14 % of engine RMS)
+    turbHzLo: 350, turbHzHi: 1400, turbQ: 1.15, turbLevel: 0.10,   // v2.26.1: 0.36 → 0.10 (≈11.8 % → ≈3–4 % of engine RMS — subtle texture, no rushing wind)
     punchHzLo: 100, punchHzHi: 170, punchBase: 0.05, punchBoost: 0.16,   // subtle 100–200 Hz acceleration punch
     driveDb: 2.0, cruiseDb: -0.7,                     // accel +2.0 dB · decel −2.0 dB · cruise −0.7 dB
     driveLpUp: 0.12, driveLpDown: 0.26, driveLpCruise: 0.05,
     out: 0.34
   };
+  /* v2.26.1 01 Electric Glide high-speed airy hold (98–112 km/h, matching 02 Deep Horizon BLOOM_AIRY):
+   * the Highway-100 top-end fade-to-silence is replaced — the lower Shepard layers (pos ≤ bell centre), 5th body,
+   * punch and turbine trim smoothly to 0 while the upper 1–2 Shepard layers (pos > centre → at 100 km/h: k0 267 Hz,
+   * k1 533 Hz) stay floating softly at ×0.60, so 100+ km/h cruising is calm and never silent / fatiguing. */
+  const AVAS_AIRY = { from: 98, to: 112, lowCut: 1.0, topTrim: 0.60 };
+  /* v2.26.1 01 Electric Glide cruise (coasting) root-locked harmonic variation: the 5th motor body (bodyOsc, triangle
+   * 1.5× root; bodySub stays on the root) glides over τ 0.38 s across these 6 colors every FEEL.cruiseStep (3.5 s) —
+   * never the same twice in a row. pick 0 = P5 (base = the original 1.5× fifth). */
+  const AVAS_CRUISE_INTERVALS = [
+    { name: 'P5', ratio: 1.5000 },   // perfect 5th (base, +7 st)
+    { name: 'm3', ratio: 1.1892 },   // minor 3rd (+3 st)
+    { name: 'M3', ratio: 1.2599 },   // major 3rd (+4 st)
+    { name: 'P4', ratio: 1.3348 },   // perfect 4th (+5 st)
+    { name: 'M6', ratio: 1.6818 },   // major 6th (+9 st)
+    { name: 'N5', ratio: 1.4700 }    // neutral fifth (≈ +668 c, slightly flat fifth)
+  ];
   /* 03 BMW i7 Iconic — v2.26.0 sweet-spot routing (see header) */
   const ICONIC_TUNE = {
     hp: 48, lsFreq: 62, lsGain: -3.0,                 // 48 Hz 12 dB/oct HPF + 62 Hz low-shelf −3.0 dB
-    lpMin: 1600, lpMax: 3800,                         // lowpass ceiling 1.6 kHz → 3.8 kHz
+    lpMin: 1600, lpMax: 2800,                         // lowpass ceiling 3.8 kHz → 2,800 Hz (v2.26.1: tames the accel '삐익' whistle)
     hsFreq: 2400, hsGain: -2.5,                       // gentle high-shelf −2.5 dB @ 2,400 Hz
     bloom1: [0.50, 0.62],                             // first harmonic bloom ≈ 55 → 62 km/h (of 100 scale)
     bloom2: [0.78, 1.00],                             // second airy bloom → ~100 km/h
@@ -290,19 +339,36 @@
     cabinWet: 0.28,                                   // wet ≤ 28 %
     stringTri: 0.035, string3rd: 0.022,               // silky triangle + 3rd-harmonic string blend on padVoices
     driveDb: 2.0, cruiseDb: -0.6,
-    driveLpUp: 0.10, driveLpDown: 0.30, driveLpCruise: 0.05
+    driveLpUp: 0.05, driveLpDown: 0.30, driveLpCruise: 0.05   // v2.26.1: accelOpen 0.10 → 0.05 (filter opens gently on hard throttle after cruise)
   };
   const AVAS_WIDTH_PAN = [-0.34, 0.34, -0.20, 0.20];   // subtle stereo pan separation of the 4 Shepard layers
   const ICONIC_PAD_PAN = [-0.36, 0.30, -0.14, 0.40, -0.44, 0.22, 0.46, -0.26, 0.34];
   const ICONIC_STREAK_PAN = [-0.50, 0.46, -0.30, 0.38, 0.12];
   const ICONIC_AIRY = [                                // second-bloom airy top fifth/ninth streaks [f0 Hz, amp, pan]
-    [880.0, 0.045, -0.55], [1318.5, 0.032, 0.55], [1174.7, 0.022, -0.20]   // A5 · E6 · D6
+    [880.0, 0.0225, -0.55], [1318.5, 0.016, 0.55], [1174.7, 0.011, -0.20]   // v2.26.1: amplitudes halved (A5 · E6 · D6)
+  ];
+  /* v2.26.1 03 BMW i7 Iconic high-speed airy hold (98–112 km/h+): instead of opening/keeping bright high streaks above
+   * 100 km/h, the sub bus + streak bus + the low/mid pad voices trim smoothly to 0 (low/mid body density) and only the
+   * TOP 3 silky pad voices (347.2 F4 · 444.1 A4 · 584.1 D5 — with their triangle/3rd-harmonic string blend) stay,
+   * floating softly at ×0.60. The pad bus is restored to its full mark level (pad 20) inside the airy zone so those
+   * held voices remain audible after the 4-mark curve drops pad to 6 at 100 km/h. */
+  const ICONIC_AIRY_HOLD = { from: 98, to: 112, topTrim: 0.60, topFrom: 6, padFull: 0.20, lowCut: 1.0, subCut: 1.0, streakCut: 1.0 };
+  /* v2.26.1 03 BMW i7 Iconic cruise (coasting) root-locked quality cycle (every FEEL.cruiseStep = 3.5 s, never the same
+   * twice): semitone offsets applied to the 9 pad voices (D3 F3 A3 C4 D4 E4 F4 A4 D5, D-rooted). pick 0 = Dm9 (base,
+   * no offsets). The root voice D stays locked; voices glide over τ 0.38 s while cruising. */
+  const ICONIC_CRUISE_QUALITIES = [
+    { name: 'Dm9',   off: [0, 0, 0, 0, 0, 0, 0, 0, 0] },     // D3 F3 A3 C4 D4 E4 F4 A4 D5 (base)
+    { name: 'Dm7',   off: [0, 0, 0, 0, 0, -2, 0, 0, -2] },   // D3 F3 A3 C4 D4 D4 F4 A4 C5
+    { name: 'Dmaj9', off: [0, 1, 0, 1, 0, 0, 1, 0, -1] },    // D3 F♯3 A3 C♯4 D4 E4 F♯4 A4 C♯5
+    { name: 'Dsus4', off: [0, 2, 0, 2, 0, 3, 4, 5, 5] },     // D3 G3 A3 D4 D4 G4 A4 D5 G5
+    { name: 'D6/9',  off: [0, 1, 0, -1, 0, 0, 1, 2, 0] }     // D3 F♯3 A3 B3 D4 E4 F♯4 B4 D5
   ];
 
   function feelNew() {
     return { hist: [], obd: [], lastT: 0, accelSm: 0, decelSm: 0, cruiseSm: 0, cruise: false,
              stableRef: 0, stableSince: null, anchor: 0, src: 'speed', vSl: 0, driveDb: 0,
-             bloom1: 0, bloom2: 0, lp: 0 };
+             bloom1: 0, bloom2: 0, lp: 0, decelRate: 0,
+             varPick: 0, varAt: 0, varName: 'base', airy: 0 };   // v2.26.1: cruise random variation + airy hold state
   }
   const avasLive = feelNew();
   const iconicLive = feelNew();
@@ -328,6 +394,8 @@
     const span = t - h[0][0];
     const vSl = span >= 0.12 ? (spd - h[0][1]) / span : 0;
     live.vSl = vSl;
+    // v2.26.1: hard-braking rate over the rolling 0.70 s window (km/h per s, positive = slowing) — cruise exit
+    live.decelRate = span >= 0.3 ? Math.max(0, (h[0][1] - spd) / span) : 0;
     const telFresh = demoTimer === null && state.telAt > 0 && (t - state.telAt) < FEEL.telStale;
     const oh = live.obd;
     if (telFresh) oh.push([t, state.rpm, state.load === null ? NaN : state.load, state.boost === null ? NaN : state.boost]);
@@ -361,17 +429,24 @@
     live.decelSm += (1 - Math.exp(-dt / dTau)) * (dRaw - live.decelSm);
     if (live.accelSm < 0.01) live.accelSm = 0;
     if (live.decelSm < 0.01) live.decelSm = 0;
-    // steady cruise detector (same shape as 02): ±2.5 km/h held for 2.0 s
+    // steady cruise detector (same shape as 02 Deep Horizon): ±3.5 km/h held for 1.5 s (v2.26.1); exit on anchor
+    // +8 / −4 km/h, accel / decel response ≥ 0.5, or hard braking (> 10 km/h/s). Cruise random state resets on entry/exit.
     if (spd < 2) {
       live.cruise = false; live.stableRef = 0; live.stableSince = null; live.anchor = 0;
+      live.varPick = 0; live.varAt = 0;
     } else if (!live.cruise) {
       if (live.stableSince === null) { live.stableRef = spd; live.stableSince = t; }
       if (Math.abs(spd - live.stableRef) <= FEEL.cruiseBand) {
-        if (t - live.stableSince >= FEEL.cruiseHold) { live.cruise = true; live.anchor = spd; }
+        if (t - live.stableSince >= FEEL.cruiseHold) {
+          live.cruise = true; live.anchor = spd;
+          live.varPick = 0; live.varAt = t;             // v2.26.1: cruise starts on the base color (pick 0), step 3.5 s
+        }
       } else { live.stableRef = spd; live.stableSince = t; }
     } else if (spd >= live.anchor + FEEL.cruiseUp || spd <= live.anchor - FEEL.cruiseDown
-               || live.accelSm >= FEEL.accelExit || live.decelSm >= FEEL.decelExit) {
+               || live.accelSm >= FEEL.accelExit || live.decelSm >= FEEL.decelExit
+               || live.decelRate > FEEL.cruiseHardBrake) {
       live.cruise = false; live.stableRef = spd; live.stableSince = t;
+      live.varPick = 0; live.varAt = 0;
     }
     const cRaw = live.cruise ? 1 : 0;
     const cTau = cRaw > live.cruiseSm ? FEEL.cruiseUpTau : FEEL.cruiseDownTau;
@@ -396,16 +471,16 @@
    *   a69    100+  [57,64,66,71,73,78]  A3 E4 F#4 B4 C#5 F#5 (+2, +2, 0, +2, +2, 0)
    * Per-voice envelopes: at idle (0–10 km/h) only v0 D3 (0.24 × 0.145) and v1 A3 (0.22 × 0.11) sound and the
    * other four voices are gated to 0; they open in sequence over 10–24 km/h (BLOOM_IDLE_OPEN); v0/v1 rise from the idle
-   * level to full by 56 km/h. While cruising the top 3 peel ×0.65 and the lower 3 ×0.88 (gentle). While decelerating
+   * level to full by 56 km/h. While cruising the top 3 peel ×0.78 (v2.26.1; was ×0.65) and the lower 3 ×0.88 (gentle). While decelerating
    * the upper 3 (v3–v5) are cut ×(1 − 0.88·decel). Above 100 km/h (98–112 blend) the lower 4 fade to 0 and only the top
    * two (v4, v5) stay, soft (×0.62) with a closed Ooh formant.
    * Real-time formant crossfade per channel: Ooh (LPF 560·0.90 + BP 900 Q3.5·0.32) ↔ Aah (LPF 880·0.72
    * + BP 1050 Q2.2·0.62 + BP 2200 Q3.5·0.25).
    * → dry ×0.76 + cathedral stereo tail ×0.40 (4 parallel cross-fed delay taps L/R) → 4th-order 62 Hz HPF
    *   (own HPF → master, bypassing the global 72 Hz HPF).
-   * Cruise detection (v2.19.0): speed steady within ±3.5 km/h for 2.2 s → cruise (anchor frozen, zone root locked);
+   * Cruise detection (v2.19.0, v2.26.1 hold 1.5 s): speed steady within ±3.5 km/h for 1.5 s → cruise (anchor frozen, zone root locked);
    * exits on anchor +8 / anchor −4 km/h, accelerator response ≥ 0.5, decel response ≥ 0.5, hard braking, < 2 km/h.
-   * During cruise the chord is a random jazz/bossa quality on the locked root, changed every 5 s (BLOOM_CRUISE_CHORDS).
+   * During cruise the chord is a random jazz/bossa quality on the locked root, changed every 3.5 s (BLOOM_CRUISE_CHORDS).
    * v2.19.0: the old 4-step ladder + ×0.12 loop-reset fade (BLOOM_CRUISE_LADDER / resetDip / resetFade / resetHold /
    * resetBack) is fully removed — no cutout, no silence gap.
    */
@@ -495,7 +570,7 @@
     aahLpf: 880, aahLpfGain: 0.72,
     aahBp1: 1050, aahBp1Q: 2.2, aahBp1Gain: 0.62,
     aahBp2: 2200, aahBp2Q: 3.5, aahBp2Gain: 0.25,
-    openFloor: 0.12, openSpan: 0.88, openSpdRef: 90, openCoastCut: 0.65, openTau: 0.32
+    openFloor: 0.12, openSpan: 0.88, openSpdRef: 90, openCoastCut: 0.38, openTau: 0.32   // v2.26.1: openCoastCut 0.65 → 0.38 (cruise chords shine clearer)
   };
   const BLOOM_TAIL = [                             // cathedral stereo tail: 4 cross-fed taps per side [sec, gain]
     [[0.089, 0.28], [0.173, 0.22], [0.291, 0.16], [0.431, 0.11]],   // wet_L ← R
@@ -505,18 +580,18 @@
   const BLOOM_GLIDE = 0.25;      // portamento time constant (s) for chord glide + voice envelope
   const BLOOM_GLIDE_COAST_RELEASE = 0.85;   // v2.22.0: 항속 중 코드·음량 글라이드 시상수 배율(+85% → τ≈0.46 s) — 랜덤 코드 전환·재가속 직후 코드 되돌림을 완만하게
   const BLOOM_CRUISE = {
-    band: 3.5, hold: 2.2, up: 8, down: 4,         // v2.19.0 cruise: steady within ±3.5 km/h for 2.2 s; exit on anchor +8 (accel) / −4 (decel)
+    band: 3.5, hold: 1.5, up: 8, down: 4,         // v2.26.1: steady within ±3.5 km/h for 1.5 s (was 2.2) → cruise sooner; exit anchor +8 / −4 km/h
     histWin: 0.70, hardBrake: 10.0,               // rolling speed window (s) · km/h/s — harder braking exits cruise
     coastUpTau: 0.85, coastDownTau: 0.42,         // gen.py exp_smooth rise / fall time constants
-    peelTop: 0.35, peelMid: 0.12,                 // v2.19.0 gentle peel: top 3 ×0.65 (−3.7 dB), lower 3 ×0.88 (−1.1 dB)
-    step: 5.0,                                    // v2.19.0 cruise random chord: seconds per chord change
+    peelTop: 0.22, peelMid: 0.12,                 // v2.26.1: top 3 peel 0.35 → 0.22 (×0.78, −2.2 dB) · lower 3 ×0.88 — chord colors clearer
+    step: 3.5,                                    // v2.26.1: cruise random chord every 3.5 s (was 5.0) — livelier bossa/jazz cycling
     pool: 11                                      // base + 10 jazz/bossa qualities (pick 0 = zone base chord)
   };
   /* v2.19.0 cruise (coasting) variation — endless jazz/bossa random chord loop on the locked zone root
    * (driver 2026-12-29 evening): "항속모드 조건이 생기면 그구간의 코드부터 같은코드의 디미니쉬, 사우스포, 여러 코드들이
    * 랜덤으로 나오면 좋겠어. … 재즈코드나 삼바코드나 그런데서 영감을 얻어와서 … 마지막버전에 항속시 코드가 돌다가
    * 세번째코드인가? 나오고 뚝 끊겨."
-   * While cruising the zone root is locked (v0 always the root). Every BLOOM_CRUISE.step (5 s) a new quality is picked
+   * While cruising the zone root is locked (v0 always the root). Every BLOOM_CRUISE.step (3.5 s since v2.26.1) a new quality is picked
    * at random from this pool — never the same quality twice in a row — and the choir glides to it (τ 0.25 s). The pool
    * is the zone's own base chord (pick 0) plus 10 bossa/jazz colors built on the same root as 6-voice semitone offsets
    * (v0 = root, warm register 0..24), valid for ANY root:
@@ -543,13 +618,15 @@
     return BLOOM_CRUISE_CHORDS[pick - 1].off.map(o => z.root + o);
   }
   function bloomCruiseName(pick) { return pick <= 0 ? 'base' : BLOOM_CRUISE_CHORDS[pick - 1].name; }
-  // v2.19.0: cruise random source — production Math.random; swappable for deterministic verification (VirtualDriveSound._setCruiseRng)
-  let bloomCruiseRng = Math.random;
-  function bloomCruisePick(cur) {
-    let p = Math.floor(bloomCruiseRng() * (BLOOM_CRUISE.pool - 1));       // 0 .. pool − 2
+  // v2.19.0 / v2.26.1: shared cruise random source (02 · 01 · 03 · 06) — production Math.random; swappable for
+  // deterministic verification (VirtualDriveSound._setCruiseRng). cruisePick → any index in 0..pool−1 except cur.
+  let cruiseRng = Math.random;
+  function cruisePick(cur, poolSize) {
+    let p = Math.floor(cruiseRng() * (poolSize - 1));                     // 0 .. pool − 2
     if (p >= cur) p += 1;                                                 // skip the current quality → never repeat
     return p;
   }
+  function bloomCruisePick(cur) { return cruisePick(cur, BLOOM_CRUISE.pool); }
   // Output calibration (measured in Chromium at vol 0.7 → master ×0.392): +4.2 dB master trim + low-speed make-up lift
   // (+8.3 dB at 0 km/h, gone above 55 km/h) + idle trim (v2.19.0: −11 dB at 0–10 km/h, gone by 24 km/h).
   const BLOOM_OUT = 1.62;             // +4.2 dB master trim
@@ -830,7 +907,8 @@
     const oscs = [];                                   // v2.17.0: every oscillator, for stop() on release
     avasLive.lastT = 0; avasLive.accelSm = 0; avasLive.decelSm = 0; avasLive.cruiseSm = 0;
     avasLive.cruise = false; avasLive.stableRef = 0; avasLive.stableSince = null; avasLive.anchor = 0;
-    avasLive.hist = []; avasLive.obd = []; avasLive.driveDb = 0;
+    avasLive.hist = []; avasLive.obd = []; avasLive.driveDb = 0; avasLive.decelRate = 0;
+    avasLive.varPick = 0; avasLive.varAt = 0; avasLive.varName = 'P5'; avasLive.airy = 0; avasLive.bodyRatio = 1.5;
     const mkBq = (type, freq, q) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; return f; };
     // v2.26.0: avas routes directly to master with its own gentle low-end (bypassing the hard global 72 Hz HPF)
     const bus = ctx.createGain(); bus.gain.value = 0;
@@ -1056,6 +1134,7 @@
     iconicLive.lastT = 0; iconicLive.accelSm = 0; iconicLive.decelSm = 0; iconicLive.cruiseSm = 0;
     iconicLive.cruise = false; iconicLive.stableRef = 0; iconicLive.stableSince = null; iconicLive.anchor = 0;
     iconicLive.hist = []; iconicLive.obd = []; iconicLive.driveDb = 0; iconicLive.bloom1 = 0; iconicLive.bloom2 = 0;
+    iconicLive.decelRate = 0; iconicLive.varPick = 0; iconicLive.varAt = 0; iconicLive.varName = 'Dm9'; iconicLive.airy = 0; iconicLive.qual = 0;
     const mkBq = (type, freq, q) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; return f; };
 
     // v2.26.0: iconic routes straight to master through its own gentle low-end (no hard global 72 Hz HPF)
@@ -1183,17 +1262,39 @@
     lp: 1900,                                 // friendly lowpass on the pulse part
     subGain: 0.34, pulseGain: 0.20, pulseDetune: 7,   // cents between the two pulse oscillators
     arpPeak: 0.080,                           // ≈20–25 % of the engine voice
-    arpNotes: [74, 76, 78, 81],               // D5 E5 F♯5 A5 — original D major pentatonic cell
-    arpOrder: [0, 2, 1, 3],                   // D5 F♯5 E5 A5 — arpeggio order, loops every 4 steps
     arpStepSlow: 0.42, arpStepFast: 0.145,    // seconds per arpeggio step — tightens with speed
     arpGate: 0.80,                            // note length as a fraction of the step
     arpLp: 2400,                              // mellow arpeggio lowpass
     sparkBase: 81, sparkSteps: [0, 4, 7],     // A5 → C♯6 → E6 (major triad sparkle)
     sparkPeak: 0.055, sparkCooldown: 3.0, sparkAccel: 0.72, sparkMinSpd: 6,
+    // v2.26.1: 02-style 3-state driving response (accel / cruise / decel) + 98–112 km/h airy hold
+    driveUpDb: 1.5, driveDownDb: 2.0,         // accel +1.5 dB · decel −2.0 dB · cruise 0 dB (calm steady)
+    driveLpUp: 0.14, driveLpDown: 0.30,       // accel opens engLP ×1.14 (1,900 → ≈2,166 Hz) · decel tucks ×0.70 (→ ≈1,330 Hz)
+    airyFrom: 98, airyTo: 112,                // km/h — high-speed airy hold window
+    airySubCut: 0.85, airyPulseCut: 0.62,     // bass triangle ×(1 − 0.85·airy) · pulse grit ×(1 − 0.62·airy)
+    airyArpLift: 0.45, airyLpClose: 0.20,     // upper arpeggio floats (+45 % peak — stays clearly audible) · pulse lowpass closes ×(1 − 0.20·airy)
+    // v2.26.1: idle standby melody (power === true && speed < 2 km/h) — original tick-tock-tick-tock (띡-똑-띡-닥)
+    idleNotes: [74, 69, 74, 66],              // D5 · A4 · D5 · F♯4 (D major, original)
+    idlePeriod: 1.15,                         // seconds per gentle note (1.1–1.2 s)
+    idleLen: 0.30,                            // note decay length (s)
+    idleAttack: 0.012,
+    idleLp: 1200,                             // soft standby lowpass (never shrill)
+    idlePeak: 0.45,                           // calibrated in Chromium: 0 km/h idle → ≈ −37.3 dBFS RMS at vol 0.7 (peak ≈ 0.19)
     out: 0.46
   };
+  /* v2.26.1 06 cruise random arpeggio — 4 original D-rooted chiptune patterns (never the same twice in a row);
+   * pick 0 = D major base (the original v2.26.0 cell D5 F♯5 E5 A5 re-ordered from arpNotes [74,76,78,81] × order [0,2,1,3]). */
+  const RETRO_ARP_PATTERNS = [
+    { name: 'Dmaj',  notes: [74, 78, 76, 81] },   // D5 F♯5 E5 A5 — original base arpeggio
+    { name: 'Dmin',  notes: [74, 77, 81, 86] },   // D5 F5 A5 D6
+    { name: 'Dsus4', notes: [74, 79, 81, 86] },   // D5 G5 A5 D6
+    { name: 'D6',    notes: [74, 78, 81, 83] }    // D5 F♯5 A5 B5
+  ];
   const retroLive = { lastT: 0, hist: [], obd: [], accelSm: 0, decelSm: 0, cruiseSm: 0, cruise: false,
-                      gear: 1, engineHz: 65.41, arpStep: 0, arpNext: 0, lastSpark: -99 };
+                      stableRef: 0, stableSince: null, anchor: 0, decelRate: 0,
+                      gear: 1, engineHz: 65.41, arpStep: 0, arpNext: 0, lastSpark: -99,
+                      varPick: 0, varAt: 0, varName: 'Dmaj', airy: 0, driveDb: 0, lp: 1900,
+                      idleOn: false, idleNext: 0, idleStep: 0 };
 
   /* 8-bit pulse wave (duty 0.25) as a PeriodicWave with limited harmonics — mellow, never shrill */
   function makePulseWave(duty, nHarm) {
@@ -1205,8 +1306,10 @@
   function buildRetro() {
     retroLive.lastT = 0; retroLive.hist = []; retroLive.obd = [];
     retroLive.accelSm = 0; retroLive.decelSm = 0; retroLive.cruiseSm = 0; retroLive.cruise = false;
+    retroLive.stableRef = 0; retroLive.stableSince = null; retroLive.anchor = 0; retroLive.decelRate = 0;
     retroLive.gear = 1; retroLive.engineHz = RETRO_TUNE.rootHz; retroLive.arpStep = 0; retroLive.arpNext = 0;
-    retroLive.lastSpark = -99;
+    retroLive.lastSpark = -99; retroLive.varPick = 0; retroLive.varAt = 0; retroLive.varName = 'Dmaj';
+    retroLive.airy = 0; retroLive.driveDb = 0; retroLive.lp = RETRO_TUNE.lp; retroLive.idleOn = false; retroLive.idleNext = 0; retroLive.idleStep = 0;
     const oscs = [];
     const bus = ctx.createGain(); bus.gain.value = 0;
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 45; hp.Q.value = 0.707;
@@ -1248,8 +1351,76 @@
     sparkOsc.connect(sparkLP); sparkLP.connect(sparkGain); sparkGain.connect(sparkPan); sparkPan.connect(out);
     sparkOsc.start(); oscs.push(sparkOsc);
 
-    retro = { bus, hp, out, subOsc, subGain, engLP, pulseOscs, pulseGain, arpOsc, arpGain, sparkOsc, sparkGain,
-              oscs, cache: new Map(), on: false };
+    // v2.26.1: idle standby melody (0 km/h, power ON) — soft 25 % pulse → 1,200 Hz lowpass → idleGain (note envelope)
+    // → idleBus (on/off fade, τ 0.10 s) → bus. Completely silent when power === false (bus gate / release) or speed ≥ 2.
+    const idleLP = ctx.createBiquadFilter(); idleLP.type = 'lowpass'; idleLP.frequency.value = RETRO_TUNE.idleLp; idleLP.Q.value = 0.707;
+    const idleGain = ctx.createGain(); idleGain.gain.value = 0;
+    const idleBus = ctx.createGain(); idleBus.gain.value = 0;
+    const idleOsc = ctx.createOscillator(); idleOsc.setPeriodicWave(pWave); idleOsc.frequency.value = mtof(RETRO_TUNE.idleNotes[0]);
+    idleOsc.connect(idleLP); idleLP.connect(idleGain); idleGain.connect(idleBus); idleBus.connect(bus);
+    idleOsc.start(); oscs.push(idleOsc);
+
+    retro = { bus, hp, out, subOsc, subGain, engLP, pulseOscs, pulseGain, arpOsc, arpLP, arpGain, sparkOsc, sparkGain,
+              idleOsc, idleLP, idleGain, idleBus, oscs, cache: new Map(), on: false };
+    // v2.26.1: lightweight standby-melody look-ahead ticker (runs while the retro synth is alive; OBD telemetry may be
+    // slow or absent while stopped at a red light, so the idle notes must keep scheduling independently of apply()).
+    if (retroIdleTimer === null) {
+      retroIdleTimer = setInterval(() => {
+        if (retro && retro.on && ctx) { try { retroIdleTick(ctx.currentTime); } catch (_) {} }
+      }, 150);
+    }
+  }
+
+  /* v2.26.1 06 idle standby melody (0 km/h, power ON): very quiet, slow, original tick-tock-tick-tock (띡-똑-띡-닥).
+   * Plays only when power === true, speed < 2 km/h and no demo is running. Each note (1.15 s apart) is a short soft
+   * 25 % pulse (D5 · A4 · D5 · F♯4) through the 1,200 Hz lowpass on the idle bus (idleGain note envelope → idleBus
+   * on/off fade → bus). Stops smoothly (idle bus τ 0.08 s, no click) as soon as speed ≥ 2 km/h and stays silent
+   * when power === false (bus gate + releaseSynth dispose). */
+  function retroIdleTick(now) {
+    if (!retro || !retro.on) return;
+    const want = !!state.power && state.speed < 2 && demoTimer === null;
+    if (!want) {
+      if (retroLive.idleOn) {
+        retroLive.idleOn = false;
+        try {
+          const ib = retro.idleBus.gain;
+          ib.cancelScheduledValues(now);
+          ib.setTargetAtTime(0, now, 0.08);      // gentle fade-out (≈ −18 dB in 0.1 s) — no click
+        } catch (_) {}
+      }
+      retroLive.idleNext = 0;
+      return;
+    }
+    if (!retroLive.idleOn) {
+      retroLive.idleOn = true;
+      retroLive.idleNext = now + 0.16;
+      retroLive.idleStep = 0;
+      try {
+        const ig = retro.idleGain.gain;
+        if (typeof ig.cancelAndHoldAtTime === 'function') ig.cancelAndHoldAtTime(now);   // hold current value → no jump
+        else ig.cancelScheduledValues(now);
+        ig.setTargetAtTime(0.0001, now, 0.03);
+        const ib = retro.idleBus.gain;
+        ib.cancelScheduledValues(now);
+        ib.setTargetAtTime(1, now, 0.10);
+      } catch (_) {}
+    }
+    if (retroLive.idleNext < now - 0.5) retroLive.idleNext = now + 0.05;   // recover after a stalled/throttled tab
+    const horizon = now + 1.0;
+    let guard = 0;
+    while (retroLive.idleNext <= horizon && guard++ < 4) {
+      const t0 = Math.max(retroLive.idleNext, now + 0.02);
+      const note = RETRO_TUNE.idleNotes[retroLive.idleStep % RETRO_TUNE.idleNotes.length];
+      const g = retro.idleGain.gain;
+      try {
+        retro.idleOsc.frequency.setValueAtTime(mtof(note), t0);
+        g.setValueAtTime(0.0001, t0);
+        g.linearRampToValueAtTime(RETRO_TUNE.idlePeak, t0 + RETRO_TUNE.idleAttack);
+        g.exponentialRampToValueAtTime(0.0008, t0 + RETRO_TUNE.idleLen);
+      } catch (_) {}
+      retroLive.idleStep = (retroLive.idleStep + 1) % RETRO_TUNE.idleNotes.length;
+      retroLive.idleNext += RETRO_TUNE.idlePeriod;
+    }
   }
 
   /* ── 01/02/03 synth lifecycle (v2.17.0) ─────────────────────────────────────────────────────
@@ -1263,6 +1434,7 @@
   const SYNTH_RELEASE_MS = 800;   // fade finished before osc.stop() / disconnect
   const BLOOM_FADE_IN = 0.26;     // v2.22.0: 02 Deep Horizon 전용 시작 게이트 페이드인(0.12 → 0.26 s, 01/03은 SYNTH_FADE 유지)
   const synthTimers = { avas: null, bloom: null, iconic: null, retro: null };   // v2.26.0: + 06 retro
+  let retroIdleTimer = null;   // v2.26.1: 06 idle standby melody look-ahead ticker
 
   function synthRef(name) { return name === 'avas' ? avas : name === 'bloom' ? bloom : name === 'iconic' ? iconic : retro; }
 
@@ -1270,6 +1442,10 @@
     const s = synthRef(name);
     if (!s) return;
     if (name === 'avas') avas = null; else if (name === 'bloom') bloom = null; else if (name === 'iconic') iconic = null; else retro = null;
+    if (name === 'retro') {
+      if (retroIdleTimer !== null) { clearInterval(retroIdleTimer); retroIdleTimer = null; }
+      retroLive.idleOn = false; retroLive.idleNext = 0;
+    }
     for (let i = 0; i < s.oscs.length; i++) {
       try { s.oscs[i].stop(); } catch (_) {}
       try { s.oscs[i].disconnect(); } catch (_) {}
@@ -1642,22 +1818,43 @@
       const aT = performance.now() / 1000;
       feelStep(avasLive, spd, aT);
       const aL = avasLive.accelSm, aD = avasLive.decelSm, aC = avasLive.cruiseSm;
+      // v2.26.1 envelope: Highway-100 top-end fade-to-silence replaced by the 98–112 km/h airy hold (matches 02);
+      // City-60 keeps its gentle 0.63→1.0 mode fade except that the airy hold takes over above 98 km/h (absolute).
+      const aUp = spd < 2 ? 0 : smooth(0.02, 0.18, spdNorm);
+      const aDownBase = fadeSpeed === 60 ? (1 - smooth(0.63, 1.0, spdNorm)) : 1;
+      const aAiry = smooth(AVAS_AIRY.from, AVAS_AIRY.to, spd);
+      const aEnv = aUp * lerp(aDownBase, 1, aAiry);
+      avasLive.airy = aAiry;
+      // v2.26.1 cruise (coasting) root-locked 5th-body harmonic variation: every FEEL.cruiseStep (3.5 s) a new color
+      // from AVAS_CRUISE_INTERVALS — never the same twice in a row; the body glides there over τ 0.38 s.
+      if (avasLive.cruise && aT - avasLive.varAt >= FEEL.cruiseStep) {
+        avasLive.varPick = cruisePick(avasLive.varPick, AVAS_CRUISE_INTERVALS.length);
+        avasLive.varAt = aT;
+      }
+      const aInt = AVAS_CRUISE_INTERVALS[avasLive.varPick] || AVAS_CRUISE_INTERVALS[0];
+      avasLive.varName = avasLive.cruise ? aInt.name : 'P5';
+      avasLive.bodyRatio = aInt.ratio;
+      const aLowAiry = 1 - AVAS_AIRY.lowCut * aAiry;                   // lower Shepard layers · body · punch → 0
+      const aTopAiry = 1 - (1 - AVAS_AIRY.topTrim) * aAiry;            // upper 1–2 Shepard layers → ×0.60
       const phaseBase = spdNorm * 2.2;
       const center = 1.65;
       const sigma = 1.12;
-      const loadLike = smooth(0.05, 0.85, env);
+      const loadLike = smooth(0.05, 0.85, aEnv);
       for (let k = 0; k < avas.layers.length; k++) {
         const pos = (phaseBase + k) % 4;
         const freq = 58 * Math.pow(2, pos);
         const bell = Math.exp(-Math.pow((pos - center) / sigma, 2));
+        const aUpper = pos > center ? 1 : 0;                           // upper layers at 100 km/h = k0 (267 Hz) · k1 (533 Hz)
+        const aLayAiry = lerp(aLowAiry, aTopAiry, aUpper);
         setP(avas, avas.layers[k].osc.frequency, freq, now, SMOOTH);
-        setP(avas, avas.layers[k].g.gain, bell * (0.16 + 0.14 * loadLike), now, SMOOTH);
+        setP(avas, avas.layers[k].g.gain, bell * (0.16 + 0.14 * loadLike) * aLayAiry, now, SMOOTH);
       }
       const bf = 52 * Math.pow(2, spdNorm * 1.15);
-      setP(avas, avas.bodyOsc.frequency, bf * 1.5, now, SMOOTH);
-      setP(avas, avas.bodySub.frequency, bf, now, SMOOTH);
+      const aBodyTau = SMOOTH + 0.24 * aC;                             // 0.14 s normal → τ 0.38 s while cruising (soft color glide)
+      setP(avas, avas.bodyOsc.frequency, bf * aInt.ratio, now, aBodyTau);   // v2.26.1: root-locked 5th-body color (base P5 1.5×)
+      setP(avas, avas.bodySub.frequency, bf, now, SMOOTH);                   // root stays locked
       setP(avas, avas.bodyLP.frequency, 150 + 520 * loadLike + 160 * spdNorm + 120 * aL, now, SMOOTH);
-      setP(avas, avas.bodyGain.gain, (0.10 + 0.34 * loadLike + 0.10 * spdNorm) * (1 + 0.16 * aL - 0.08 * aD), now, SMOOTH);
+      setP(avas, avas.bodyGain.gain, (0.10 + 0.34 * loadLike + 0.10 * spdNorm) * (1 + 0.16 * aL - 0.08 * aD) * aLowAiry, now, SMOOTH);
       // v2.26.0: lowpass ceiling opened to 3,600 Hz — accel opens a touch, decel tucks it down, cruise settles slightly
       const lpBase = AVAS_TUNE.lpMin + 1940 * loadLike + 1140 * spdNorm;      // → 3,600 Hz at full load+speed
       const lpFreq = clamp(lpBase * (1 + AVAS_TUNE.driveLpUp * aL - AVAS_TUNE.driveLpDown * aD - AVAS_TUNE.driveLpCruise * aC), 180, AVAS_TUNE.lpMax);
@@ -1669,29 +1866,29 @@
       const punchAmt = clamp(Math.max(aL, aThr * 0.8), 0, 1);
       avasLive.punch = punchAmt;
       setP(avas, avas.punchOsc.frequency, AVAS_TUNE.punchHzLo + (AVAS_TUNE.punchHzHi - AVAS_TUNE.punchHzLo) * spdNorm, now, SMOOTH);
-      setP(avas, avas.punchGain.gain, env * (AVAS_TUNE.punchBase + AVAS_TUNE.punchBoost * punchAmt), now, SMOOTH);
-      // v2.26.0: delicate bandpass turbine noise/shimmer tracking 350–1,400 Hz with speed (subtle, L/R pair)
+      setP(avas, avas.punchGain.gain, aEnv * (AVAS_TUNE.punchBase + AVAS_TUNE.punchBoost * punchAmt) * aLowAiry, now, SMOOTH);
+      // v2.26.0/2.26.1: delicate bandpass turbine texture (turbLevel 0.36 → 0.10; trimmed further in the airy hold)
       for (let i = 0; i < avas.turb.length; i++) {
         const tb = avas.turb[i];
         const lo = AVAS_TUNE.turbHzLo * (i === 0 ? 1 : 1.08);
         const tf = lo + (AVAS_TUNE.turbHzHi - lo) * spdNorm;
         setP(avas, tb.bp.frequency, clamp(tf, AVAS_TUNE.turbHzLo, AVAS_TUNE.turbHzHi), now, SMOOTH);
-        setP(avas, tb.g.gain, env * AVAS_TUNE.turbLevel * (0.55 + 0.45 * spdNorm) * (1 + 0.30 * aL - 0.25 * aD) * (1 - 0.18 * aC), now, SMOOTH);
+        setP(avas, tb.g.gain, aEnv * AVAS_TUNE.turbLevel * (0.55 + 0.45 * spdNorm) * (1 + 0.30 * aL - 0.25 * aD) * (1 - 0.18 * aC) * (1 - 0.70 * aAiry), now, SMOOTH);
       }
       const lowSpeedMotion = 1 - smooth(0.24, 0.68, spdNorm);
       setP(avas, avas.lfoDepth.gain, 0.065 * lowSpeedMotion, now, 0.18);
       // v2.26.0 3-state drive response: accel +2.0 dB · decel −2.0 dB · cruise −0.7 dB (τ 0.22 s, zero pops)
       const aDb = AVAS_TUNE.driveDb * aL - AVAS_TUNE.driveDb * aD + AVAS_TUNE.cruiseDb * aC;
       avasLive.driveDb = aDb;
-      setP(avas, avas.out.gain, env * AVAS_TUNE.out * Math.pow(10, aDb / 20), now, 0.22);
+      setP(avas, avas.out.gain, aEnv * AVAS_TUNE.out * Math.pow(10, aDb / 20), now, 0.22);
     }
 
     // 02 Deep Horizon — THX choir bloom (v2.19.0): ascending 5-zone progression (Dm9 → Em9 → F#m11 → Gmaj9 → A6/9),
     //   idle 0–10 km/h low pair D3+A3 only, 100+ km/h airy top pair only, cruise random jazz/bossa chord loop,
     //   accel / cruise / decel driving response.
-    //   cruise enter: speed held within ±3.5 km/h for 2.2 s → anchor = speed at entry, zone root locked
-    //   cruise hold : chord root frozen to the zone root · every 5 s a random jazz/bossa quality (never twice in a row)
-    //                 glides in (τ 0.25 s) — no ladder, no reset dip · gentle peel (top 3 ×0.65, lower 3 ×0.88) · Ooh lean
+    //   cruise enter: speed held within ±3.5 km/h for 1.5 s (v2.26.1) → anchor = speed at entry, zone root locked
+    //   cruise hold : chord root frozen to the zone root · every 3.5 s a random jazz/bossa quality (never twice in a row)
+    //                 glides in (τ 0.25 s, coast release ×1.85) — no ladder, no reset dip · peel (top 3 ×0.78, lower 3 ×0.88) · Ooh lean
     //   cruise exit : anchor +8 / anchor −4 km/h · accelerator response ≥ 0.5 · decel response ≥ 0.5 · hard braking
     if (bloom && bloom.on) {
     const bT = performance.now() / 1000;
@@ -1911,52 +2108,77 @@
       iconicLive.driveDb = iDb;
       setP(iconic, iconic.out.gain, icEnv * ICONIC_OUT * Math.pow(10, iDb / 20), now, 0.22);
 
+      // v2.26.1 cruise (coasting) root-locked quality cycle: every FEEL.cruiseStep (3.5 s) a new quality from
+      // ICONIC_CRUISE_QUALITIES — never the same twice in a row (pick 0 = Dm9 base, offsets 0).
+      if (iconicLive.cruise && iT - iconicLive.varAt >= FEEL.cruiseStep) {
+        iconicLive.varPick = cruisePick(iconicLive.varPick, ICONIC_CRUISE_QUALITIES.length);
+        iconicLive.varAt = iT;
+      }
+      const iQual = ICONIC_CRUISE_QUALITIES[iconicLive.varPick] || ICONIC_CRUISE_QUALITIES[0];
+      iconicLive.varName = iQual.name;
+      iconicLive.qual = iconicLive.varPick;
+      // v2.26.1 high-speed airy hold (98–112 km/h+): trim sub/streak/low-mid pad, hold only the top 3 silky pad voices
+      const iAiry = smooth(ICONIC_AIRY_HOLD.from, ICONIC_AIRY_HOLD.to, spd);
+      iconicLive.airy = iAiry;
+      const iLowAiry = 1 - ICONIC_AIRY_HOLD.lowCut * iAiry;
+      const iTopAiry = 1 - (1 - ICONIC_AIRY_HOLD.topTrim) * iAiry;
+
       // v2.26.0 2-stage harmonic unfolding: <55 km/h soft core pad → ~60 km/h first bloom → ~100 km/h second airy bloom
       const iBloom1 = smooth(ICONIC_TUNE.bloom1[0], ICONIC_TUNE.bloom1[1], spdNorm);
       const iBloom2 = smooth(ICONIC_TUNE.bloom2[0], ICONIC_TUNE.bloom2[1], spdNorm);
       iconicLive.bloom1 = iBloom1; iconicLive.bloom2 = iBloom2;
-      // lowpass ceiling 1,600 → 3,800 Hz: opens with speed / bloom, accel opens a touch more, decel tucks down
+      // lowpass ceiling 1,600 → 2,800 Hz (v2.26.1: 3,800 → 2,800, driveLpUp 0.10 → 0.05) — accel opens gently, never shrill
       const iOpen = clamp(0.60 * smooth(0.12, 0.60, spdNorm) + 0.40 * iBloom2
                           + ICONIC_TUNE.driveLpUp * iL - ICONIC_TUNE.driveLpDown * iD - ICONIC_TUNE.driveLpCruise * iC, 0, 1);
       const iLp = ICONIC_TUNE.lpMin + (ICONIC_TUNE.lpMax - ICONIC_TUNE.lpMin) * iOpen;
       iconicLive.lp = iLp;
       setP(iconic, iconic.lp.frequency, iLp, now, 0.22);
 
-      //   Layer 1 · Sub (counter-pitch KEPT)
-      setP(iconic, iconic.subBus.gain, smooth(0.06, 0.55, spdNorm) * 0.85 * (icP.sub / 100), now, SMOOTH);
+      //   Layer 1 · Sub (counter-pitch KEPT) — trimmed to 0 in the airy hold
+      setP(iconic, iconic.subBus.gain, smooth(0.06, 0.55, spdNorm) * 0.85 * (icP.sub / 100) * (1 - ICONIC_AIRY_HOLD.subCut * iAiry), now, SMOOTH);
       iconic.subOscs.forEach(s => setP(iconic, s.osc.frequency, s.f * Math.pow(2, spdNorm * s.oct), now, SMOOTH));
 
       //   Layer 2 · Core Pad Dm9 / Fmaj7 + silky string blend (triangle + 3rd harmonic)
-      setP(iconic, iconic.padBus.gain, (icP.pad / 100) * 0.95, now, SMOOTH);
+      //   v2.26.1: pad bus restored to its full mark level (pad 20 → 0.95) inside the airy hold so the top 3 held voices
+      //   stay audible after the 4-mark curve drops pad to 6 at 100 km/h; low/mid voices → 0, top 3 ×0.60.
+      const iPadBase = (icP.pad / 100) * 0.95;
+      setP(iconic, iconic.padBus.gain, lerp(iPadBase, ICONIC_AIRY_HOLD.padFull * 0.95, iAiry), now, SMOOTH);
       const icGlide = Math.pow(2, spdNorm * (icP.glide / 100));
       const icHarmOpen = smooth(0.18, 0.90, spdNorm) * 0.12;
       const icStringEnv = clamp(0.35 + 0.65 * iBloom1 + 0.10 * iL, 0, 1.15);
-      iconic.padVoices.forEach(v => {
+      const icTau = SMOOTH + 0.24 * iC;                                   // τ 0.14 s normal → 0.38 s while cruising (quality glide)
+      iconic.padVoices.forEach((v, vi) => {
         // low core (≤265 Hz) always warm; the mid harmonic chord opens cleanly at the first bloom (~60 km/h)
         const open = v.f <= 265 ? 1 : (0.30 + 0.70 * iBloom1);
-        setP(iconic, v.o1.frequency, (v.f + v.det * 0.5) * icGlide, now, SMOOTH);
-        setP(iconic, v.o2.frequency, (v.f - v.det * 0.5) * icGlide, now, SMOOTH);
-        setP(iconic, v.o2h.frequency, (v.f + v.det * 0.5) * icGlide * 2, now, SMOOTH);
-        setP(iconic, v.o3.frequency, (v.f + v.det * 0.5) * icGlide, now, SMOOTH);
-        setP(iconic, v.o3h.frequency, (v.f + v.det * 0.5) * icGlide * 3, now, SMOOTH);
-        setP(iconic, v.g.gain, v.a * 0.18 * open, now, SMOOTH);
-        setP(iconic, v.gh.gain, icHarmOpen, now, SMOOTH);
-        setP(iconic, v.gs3.gain, v.a * ICONIC_TUNE.stringTri * icStringEnv, now, SMOOTH);
-        setP(iconic, v.gs3h.gain, v.a * ICONIC_TUNE.string3rd * icStringEnv, now, SMOOTH);
+        const qRatio = Math.pow(2, (iQual.off[vi] || 0) / 12);          // v2.26.1 cruise quality offset (base Dm9 = 0)
+        const isTop = vi >= ICONIC_AIRY_HOLD.topFrom;                    // 347.2 F4 · 444.1 A4 · 584.1 D5 — top 3 silky voices
+        const iVoiceAiry = isTop ? iTopAiry : iLowAiry;
+        const f0q = (v.f + v.det * 0.5) * icGlide * qRatio;
+        const f1q = (v.f - v.det * 0.5) * icGlide * qRatio;
+        setP(iconic, v.o1.frequency, f0q, now, icTau);
+        setP(iconic, v.o2.frequency, f1q, now, icTau);
+        setP(iconic, v.o2h.frequency, f0q * 2, now, icTau);
+        setP(iconic, v.o3.frequency, f0q, now, icTau);
+        setP(iconic, v.o3h.frequency, f0q * 3, now, icTau);
+        setP(iconic, v.g.gain, v.a * 0.18 * open * iVoiceAiry, now, SMOOTH);
+        setP(iconic, v.gh.gain, icHarmOpen * iVoiceAiry, now, SMOOTH);
+        setP(iconic, v.gs3.gain, v.a * ICONIC_TUNE.stringTri * icStringEnv * iVoiceAiry, now, SMOOTH);
+        setP(iconic, v.gs3h.gain, v.a * ICONIC_TUNE.string3rd * icStringEnv * iVoiceAiry, now, SMOOTH);
       });
 
-      //   Layer 3 · Rising Streaks
+      //   Layer 3 · Rising Streaks — trimmed to 0 in the airy hold
       const icStStart = icP.streakStart / 100;
       const icStSpan = icP.streakSpan / 100;
       const icStEnv = smooth(icStStart, Math.min(1, icStStart + 0.70), spdNorm);
-      setP(iconic, iconic.streakBus.gain, icP.streak / 100, now, SMOOTH);
+      setP(iconic, iconic.streakBus.gain, (icP.streak / 100) * (1 - ICONIC_AIRY_HOLD.streakCut * iAiry), now, SMOOTH);
       iconic.streakVoices.forEach(v => {
         setP(iconic, v.osc.frequency, v.f0 * Math.pow(2, spdNorm * icStSpan), now, SMOOTH);
         setP(iconic, v.g.gain, v.a * icStEnv, now, SMOOTH);
       });
 
-      //   Layer 4 · v2.26.0 second bloom (~100 km/h): airy top fifth/ninth streaks (A5 · E6 · D6) open smoothly
-      setP(iconic, iconic.airyBus.gain, iBloom2, now, 0.24);
+      //   Layer 4 · v2.26.0 second bloom (~100 km/h): airy top fifth/ninth streaks (A5 · E6 · D6) — v2.26.1: amplitudes
+      //   halved and faded out again across the airy hold (98–112 km/h) instead of staying open above 100 km/h.
+      setP(iconic, iconic.airyBus.gain, iBloom2 * (1 - iAiry), now, 0.24);
       iconic.airyVoices.forEach(v => {
         setP(iconic, v.osc.frequency, v.f0 * Math.pow(2, spdNorm * 0.18), now, SMOOTH);
         setP(iconic, v.g.gain, v.a * (0.55 + 0.45 * iL), now, SMOOTH);
@@ -1964,9 +2186,11 @@
     }
 
     // 06 8-Bit Retro Racer — v2.26.0 (100 % original chiptune engine + quiet arpeggio pulse + accel sparkle)
+    // v2.26.1: 02-style 3-state driving response, cruise arpeggio variation, 98–112 km/h airy hold, idle standby melody
     if (retro && retro.on) {
       const rT = performance.now() / 1000;
       feelStep(retroLive, spd, rT);
+      const rL = retroLive.accelSm, rD = retroLive.decelSm, rC = retroLive.cruiseSm;
       const rEnv = spd < 2 ? 0 : smooth(0.02, 0.15, spdNorm) * (0.86 + 0.14 * spdNorm);
       // virtual 4-speed gearbox: pitch climbs smoothly inside each gear, subtle 3-semitone drop at an upshift
       const u = clamp(spdNorm, 0, 1);
@@ -1977,24 +2201,43 @@
       const st = RETRO_TUNE.gearStart[g] + RETRO_TUNE.gearSpan * local;
       const hz = RETRO_TUNE.rootHz * Math.pow(2, st / 12);
       retroLive.gear = g + 1; retroLive.engineHz = hz;
+      // v2.26.1: 3-state driving response — accel +1.5 dB & filter opens slightly · cruise steady 0 dB · decel −2.0 dB & filter tucked
+      const rDb = RETRO_TUNE.driveUpDb * rL - RETRO_TUNE.driveDownDb * rD;
+      retroLive.driveDb = rDb;
+      const rAiry = smooth(RETRO_TUNE.airyFrom, RETRO_TUNE.airyTo, spd);
+      retroLive.airy = rAiry;
+      const rLp = clamp(RETRO_TUNE.lp * (1 + RETRO_TUNE.driveLpUp * rL - RETRO_TUNE.driveLpDown * rD) * (1 - RETRO_TUNE.airyLpClose * rAiry), 600, 2600);
+      retroLive.lp = rLp;
+      setP(retro, retro.engLP.frequency, rLp, now, 0.20);
+      // v2.26.1 airy hold (98–112 km/h+): trim bass triangle + pulse grit, let the upper arpeggio float lightly (never silent)
+      setP(retro, retro.subGain.gain, RETRO_TUNE.subGain * (1 - RETRO_TUNE.airySubCut * rAiry), now, 0.24);
+      setP(retro, retro.pulseGain.gain, RETRO_TUNE.pulseGain * (1 - RETRO_TUNE.airyPulseCut * rAiry), now, 0.24);
       setP(retro, retro.subOsc.frequency, hz, now, 0.10);
       retro.pulseOscs.forEach(o => setP(retro, o.frequency, hz * 2, now, 0.10));
-      setP(retro, retro.out.gain, rEnv * RETRO_TUNE.out, now, SMOOTH);
+      setP(retro, retro.out.gain, rEnv * RETRO_TUNE.out * Math.pow(10, rDb / 20) * (1 - 0.12 * rAiry), now, 0.22);
+
+      // v2.26.1 cruise random arpeggio: every FEEL.cruiseStep (3.5 s) a new D-rooted pattern — never the same twice in a row
+      if (retroLive.cruise && rT - retroLive.varAt >= FEEL.cruiseStep) {
+        retroLive.varPick = cruisePick(retroLive.varPick, RETRO_ARP_PATTERNS.length);
+        retroLive.varAt = rT;
+      }
+      const rPat = RETRO_ARP_PATTERNS[retroLive.varPick] || RETRO_ARP_PATTERNS[0];
+      retroLive.varName = rPat.name;
 
       if (rEnv > 0.02) {
-        // background arpeggio pulse: original 4-note cell, step interval tightens slightly with speed
+        // background arpeggio pulse: active pattern (base D major · cruise random), step interval tightens slightly with speed
         const stepDur = lerp(RETRO_TUNE.arpStepSlow, RETRO_TUNE.arpStepFast, u);
         if (retroLive.arpNext === 0 || now - retroLive.arpNext > 1.2) retroLive.arpNext = now + 0.02;
         if (now >= retroLive.arpNext) {
-          const idx = RETRO_TUNE.arpOrder[retroLive.arpStep % RETRO_TUNE.arpOrder.length];
+          const noteMidi = rPat.notes[retroLive.arpStep % rPat.notes.length];
           const a0 = now + 0.005;
-          retro.arpOsc.frequency.setValueAtTime(mtof(RETRO_TUNE.arpNotes[idx]), a0);
+          retro.arpOsc.frequency.setValueAtTime(mtof(noteMidi), a0);
           const ag = retro.arpGain.gain;
           ag.cancelScheduledValues(a0);
           ag.setValueAtTime(0.0001, a0);
-          ag.linearRampToValueAtTime(RETRO_TUNE.arpPeak * (0.75 + 0.25 * rEnv), a0 + 0.012);
+          ag.linearRampToValueAtTime(RETRO_TUNE.arpPeak * (0.75 + 0.25 * rEnv) * (1 + RETRO_TUNE.airyArpLift * rAiry), a0 + 0.012);
           ag.exponentialRampToValueAtTime(0.0008, a0 + Math.max(0.07, stepDur * RETRO_TUNE.arpGate));
-          retroLive.arpStep = (retroLive.arpStep + 1) % RETRO_TUNE.arpOrder.length;
+          retroLive.arpStep = (retroLive.arpStep + 1) % rPat.notes.length;
           retroLive.arpNext = now + stepDur;
         }
         // brief chiptune sparkle when accelerating briskly (≥ 3 s cooldown — never spams)
@@ -2018,6 +2261,8 @@
       } else {
         retroLive.arpNext = 0; retroLive.arpStep = 0;
       }
+      // v2.26.1 idle standby melody (power ON, speed < 2 km/h, no demo): tick-tock-tick-tock on its own soft bus
+      retroIdleTick(now);
     }
 
   }
@@ -2144,6 +2389,9 @@
       if ('cruiseSm' in l) l.cruiseSm = 0;
       if ('cruise' in l) { l.cruise = false; l.stableRef = 0; l.stableSince = null; l.anchor = 0; }
       if ('arpNext' in l) { l.arpNext = 0; l.arpStep = 0; }
+      if ('varPick' in l) { l.varPick = 0; l.varAt = 0; }
+      if ('decelRate' in l) l.decelRate = 0;
+      if ('idleNext' in l) { l.idleNext = 0; l.idleOn = false; l.idleStep = 0; }
     });
     demoStart = performance.now();
 
@@ -2236,6 +2484,9 @@
       avasDecel: Math.round(avasLive.decelSm * 1000) / 1000,
       avasCruise: Math.round(avasLive.cruiseSm * 1000) / 1000,
       avasDriveDb: Math.round(avasLive.driveDb * 100) / 100,
+      avasCruiseVar: avasLive.varName, avasCruisePick: avasLive.varPick,        // v2.26.1 cruise 5th-body color (P5 · m3 · M3 · P4 · M6 · N5)
+      avasBodyRatio: Math.round(avasLive.bodyRatio * 10000) / 10000,            // v2.26.1 5th-body frequency ratio (base 1.5)
+      avasAiry: Math.round(avasLive.airy * 1000) / 1000,                        // v2.26.1 high-speed airy hold 0..1 (98–112 km/h)
       avasTurbHz: avas ? Math.round(avas.turb[0].bp.frequency.value) : 0,
       avasTurbGain: avas ? Math.round(avas.turb[0].g.gain.value * 10000) / 10000 : 0,
       avasPunchGain: avas ? Math.round(avas.punchGain.gain.value * 10000) / 10000 : 0,
@@ -2245,12 +2496,23 @@
       iconicDecel: Math.round(iconicLive.decelSm * 1000) / 1000,
       iconicCruise: Math.round(iconicLive.cruiseSm * 1000) / 1000,
       iconicDriveDb: Math.round(iconicLive.driveDb * 100) / 100,
+      iconicCruiseVar: iconicLive.varName, iconicCruisePick: iconicLive.varPick,   // v2.26.1 cruise quality (Dm9 · Dm7 · Dmaj9 · Dsus4 · D6/9)
+      iconicFreq: iconic ? iconic.padVoices.map(v => Math.round(v.o1.frequency.value * 10) / 10) : [],
       iconicBloom1: Math.round(iconicLive.bloom1 * 1000) / 1000,
       iconicBloom2: Math.round(iconicLive.bloom2 * 1000) / 1000,
       iconicAiry: iconic ? Math.round(iconic.airyBus.gain.value * 1000) / 1000 : 0,
+      iconicAiryHold: Math.round(iconicLive.airy * 1000) / 1000,               // v2.26.1 high-speed airy hold 0..1 (98–112 km/h)
       retroGear: retroLive.gear,
       retroHz: Math.round(retroLive.engineHz * 100) / 100,
       retroAccel: Math.round(retroLive.accelSm * 1000) / 1000,
+      retroDecel: Math.round(retroLive.decelSm * 1000) / 1000,                 // v2.26.1
+      retroCruise: Math.round(retroLive.cruiseSm * 1000) / 1000,               // v2.26.1
+      retroDriveDb: Math.round(retroLive.driveDb * 100) / 100,                 // v2.26.1 3-state response dB (+1.5 accel · −2.0 decel)
+      retroLp: Math.round(retroLive.lp),                                       // v2.26.1 engine pulse lowpass (1,900 base)
+      retroAiry: Math.round(retroLive.airy * 1000) / 1000,                     // v2.26.1 high-speed airy hold 0..1 (98–112 km/h)
+      retroArpPat: retroLive.varName,                                         // v2.26.1 cruise arpeggio pattern (Dmaj · Dmin · Dsus4 · D6)
+      retroIdle: retroLive.idleOn,                                            // v2.26.1 0 km/h standby melody active
+      retroIdleStep: retroLive.idleStep,
       retroArpStep: retroLive.arpStep,
       retroSparkAt: retroLive.lastSpark >= 0 ? Math.round(retroLive.lastSpark * 100) / 100 : null,
       v8Coast: esOn ? es.coasting : false,
@@ -2310,7 +2572,7 @@
     setPreset, setVolume, setFadeSpeed,
     setSpeed, setTelemetry,
     runDemo, stopDemo,
-    _setCruiseRng: (fn) => { bloomCruiseRng = (typeof fn === 'function') ? fn : Math.random; },   // v2.19.0 verification hook
+    _setCruiseRng: (fn) => { cruiseRng = (typeof fn === 'function') ? fn : Math.random; },   // v2.19.0/2.26.1 verification hook
     DEMO_DURATION
   };
 

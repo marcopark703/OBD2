@@ -4198,7 +4198,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.26.0"></script>
+<script src="./sound-engine.js?v=2.26.1"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
@@ -4219,10 +4219,12 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const DEMO_LABEL_BUSY = '시연 중 (저속 → 가속 → 항속 → 재가속 → 천천히 정차)…';
   function demoLabels() { return [DEMO_LABEL_IDLE, DEMO_LABEL_BUSY]; }
 
-  // v2.25.3: concise power subtitle — 04/05 idle immediately, 01–03 (and v2.26.0 06 retro) wake once the car moves.
+  // v2.25.3: concise power subtitle — 04/05 idle immediately, 01–03 wake once the car moves.
+  // v2.26.1: 06 retro has an idle standby melody at 0 km/h (power ON) → 'ON · 대기 멜로디'; driving → 'ON'.
   function powerNote(st) {
     if (!st.power) return 'OFF';
     if (st.preset === 'v8' || st.preset === 'harley') return 'ON · 아이들 대기';
+    if (st.preset === 'retro') return st.speed < 2 ? 'ON · 대기 멜로디' : 'ON';
     return st.speed > 0 ? 'ON' : 'ON · 주행 시 재생';
   }
 
