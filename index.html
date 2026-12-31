@@ -260,6 +260,7 @@ header{
 
 /* 4. 공통 통계 카드 */
 .stat-card{
+  position:relative;
   background:var(--card-bg);
   border:1px solid var(--panel-border);
   border-radius:var(--radius-md);
@@ -300,17 +301,19 @@ header{
   color:var(--text-secondary);
 }
 
-/* BOOST 게이지 카드 */
-.card-boost{
+/* BOOST · LOAD 게이지 카드 (v2.25.0: 같은 행의 대칭 1칸 카드 — 상단 라벨·수치, 하단 진행 바) */
+.card-boost,
+.card-load{
   display:flex;
   flex-direction:column;
-  justify-content:center;
+  justify-content:space-between;
   gap:clamp(4px, 0.6vh, 6px);
 }
-.boost-head{
-  display:flex;
-  justify-content:space-between;
-  align-items:baseline;
+/* v2.25.0: BOOST·LOAD도 스파크 카드처럼 제목 아래 수치를 우측 정렬(상단 우측은 아이콘) */
+.card-boost .val-group,
+.card-load .val-group{
+  justify-content:flex-end;
+  margin-top:clamp(2px, 0.8vh, 8px);
 }
 .boost-track{
   position:relative;
@@ -337,10 +340,133 @@ header{
   height:100%;
   width:100%;
   margin-left:auto;
-  background:rgba(9,13,12,.88);
+  background:var(--track-bg);
   border-radius:0 99px 99px 0;
   transition:width .12s ease-out;
 }
+/* LOAD 진행 바: 절제된 무채도 민트 계열 */
+.load-track{
+  position:relative;
+  width:100%;
+  height:clamp(7px, 1.1vh, 9px);
+  background:var(--track-bg);
+  border-radius:99px;
+  overflow:hidden;
+}
+.load-fill{
+  height:100%;
+  width:0%;
+  border-radius:99px;
+  background:linear-gradient(90deg, rgba(0,229,199,0.36) 0%, rgba(0,229,199,0.64) 100%);
+  transition:width .12s ease-out;
+}
+.card-load.state-warn .load-fill{
+  background:linear-gradient(90deg, rgba(245,158,11,0.45) 0%, rgba(245,158,11,0.85) 100%);
+}
+
+/* ── v2.25.0: 미니 스파크라인 (COOLANT · OIL TEMP · BATTERY · OUTSIDE) ── */
+.stat-card.has-spark{
+  justify-content:flex-start;
+}
+.has-spark .val-group{
+  justify-content:flex-end;
+  margin-top:clamp(2px, 0.8vh, 8px);
+}
+.spark{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  width:100%;
+  height:42%;
+  min-height:22px;
+  max-height:60px;
+  display:block;
+  pointer-events:none;
+  color:var(--accent);
+  transition:color .3s ease;
+}
+.spark-line{
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.6px;
+  stroke-linejoin:round;
+  stroke-linecap:round;
+  vector-effect:non-scaling-stroke;
+}
+.spark-fill{
+  fill:currentColor;
+  opacity:.16;
+  stroke:none;
+}
+/* 기존 경고 임계값에 연동해 스파크라인 색을 함께 전환 */
+.stat-card.state-warn .spark{ color:var(--amber); }
+.stat-card.state-danger .spark{ color:var(--red); }
+/* OUTSIDE: 3°C 이하 아이스 블루 */
+.stat-card.state-ice{
+  border-color:rgba(110,200,255,0.45);
+  box-shadow:0 0 10px rgba(110,200,255,0.08);
+}
+.stat-card.state-ice .card-title{ color:#8fd0f5; }
+.stat-card.state-ice .val-num{ color:#6ec8ff; }
+.stat-card.state-ice .spark{ color:#6ec8ff; }
+/* 외기온 출처 배지 (OBD / 날씨) · 카드 상단 아이콘 */
+.card-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  min-width:0;
+}
+.card-head-right{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  min-width:0;
+  flex:0 0 auto;
+}
+/* v2.25.0: 6개 카드 공통 미니 모노크롬 아이콘 (14~16px, stroke 1.6) */
+.card-ico{
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:15px;
+  height:15px;
+  color:var(--text-secondary);
+  opacity:.82;
+  transition:color .3s ease, opacity .3s ease;
+}
+.card-ico svg{
+  width:100%;
+  height:100%;
+  display:block;
+}
+.card-ico .ico-flake{
+  opacity:0;
+  transition:opacity .3s ease;
+}
+.stat-card.state-warn .card-ico{ color:var(--amber); opacity:1; }
+.stat-card.state-danger .card-ico{ color:var(--red); opacity:1; }
+.stat-card.state-cold .card-ico{ color:var(--sub); opacity:.95; }
+.stat-card.state-ice .card-ico{ color:#6ec8ff; opacity:1; }
+.stat-card.state-ice .card-ico .ico-flake{ opacity:1; }
+.source-badge{
+  flex:0 0 auto;
+  font-size:8.5px;
+  font-weight:750;
+  letter-spacing:.2px;
+  line-height:1.4;
+  padding:1px 5px;
+  border-radius:99px;
+  border:1px solid var(--panel-border);
+  background:#0d1413;
+  color:var(--text-secondary);
+  white-space:nowrap;
+}
+.source-badge:empty{ display:none; }
+.source-badge.is-obd{ color:var(--accent); border-color:rgba(0,229,199,0.3); }
+.source-badge.is-weather{ color:#8fb8d6; border-color:rgba(110,200,255,0.28); }
 
 /* Exception-based 상태 반응 클래스 */
 .stat-card.state-warn{
@@ -665,18 +791,20 @@ body.is-connected .bottom-controls{
   .dashboard-grid{
     grid-template-areas:
       "cluster cluster"
-      "boost   boost"
       "coolant oil"
-      "batt    load";
+      "batt    outside"
+      "boost   load";
     grid-template-columns:repeat(2, minmax(0, 1fr));
+    grid-template-rows:auto repeat(3, minmax(0, 1fr));
     gap:clamp(5px, 0.9vh, 7px);
   }
   .main-cluster{ grid-area: cluster; }
-  .card-boost  { grid-area: boost; min-height:clamp(46px, 7vh, 58px); }
-  .card-coolant{ grid-area: coolant; min-height:clamp(48px, 7.5vh, 62px); }
-  .card-oil    { grid-area: oil; min-height:clamp(48px, 7.5vh, 62px); }
-  .card-batt   { grid-area: batt; min-height:clamp(48px, 7.5vh, 62px); }
-  .card-load   { grid-area: load; min-height:clamp(48px, 7.5vh, 62px); }
+  .card-coolant{ grid-area: coolant; }
+  .card-oil    { grid-area: oil; }
+  .card-batt   { grid-area: batt; }
+  .card-outside{ grid-area: outside; }
+  .card-boost  { grid-area: boost; }
+  .card-load   { grid-area: load; }
 }
 
 /* ========================================================
@@ -693,10 +821,10 @@ body.is-connected .bottom-controls{
   .dashboard-grid{
     grid-template-areas:
       "coolant cluster batt"
-      "oil     cluster load"
-      "boost   boost   boost";
+      "oil     cluster outside"
+      "boost   cluster load";
     grid-template-columns:1fr 1.6fr 1fr;
-    grid-template-rows:1fr 1fr auto;
+    grid-template-rows:repeat(3, minmax(0, 1fr));
     gap:clamp(6px, 1.4vh, 10px) clamp(10px, 2vw, 16px);
     align-items:stretch;
   }
@@ -704,8 +832,9 @@ body.is-connected .bottom-controls{
   .card-coolant{ grid-area: coolant; }
   .card-oil    { grid-area: oil; }
   .card-batt   { grid-area: batt; }
-  .card-load   { display: flex; grid-area: load; }
-  .card-boost  { grid-area: boost; min-height:clamp(46px, 7vh, 58px); }
+  .card-outside{ grid-area: outside; }
+  .card-load   { grid-area: load; }
+  .card-boost  { grid-area: boost; }
 
   /* 가로/PC 모드도 세로와 동일하게 RPM 위 · 속도 아래 통일 + 아크 확대 */
   .rpm-arc-box{
@@ -1172,53 +1301,136 @@ body.is-connected .bottom-controls{
       </button>
     </section>
 
-    <!-- [BOOST 카드] 세로: 가로 막대바 / 가로: 우측 날개 카드 -->
+    <!-- [BOOST 카드] 하단 진행 바(민트 그라데이션) / LOAD와 같은 행의 대칭 1칸 카드 -->
     <div class="stat-card card-boost" id="cardBoost">
-      <div class="boost-head">
+      <div class="card-head">
         <span class="card-title">BOOST</span>
-        <div class="val-group">
-          <span class="val-num" id="boostVal">0.00</span>
-          <span class="val-unit">bar</span>
-        </div>
+        <span class="card-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.4 16.8a7.6 7.6 0 1 1 15.2 0"/>
+            <path d="M12 16.5 15 11.7"/>
+            <circle cx="12" cy="16.8" r="1.2"/>
+          </svg>
+        </span>
+      </div>
+      <div class="val-group">
+        <span class="val-num" id="boostVal">0.00</span>
+        <span class="val-unit">bar</span>
       </div>
       <div class="boost-track">
         <div class="boost-fill" id="boostFill"></div>
       </div>
     </div>
 
-    <!-- [COOLANT 카드] -->
-    <div class="stat-card card-coolant" id="cardCoolant">
-      <span class="card-title">COOLANT</span>
+    <!-- [COOLANT 카드] v2.25.0 미니 스파크라인 + 냉각수 온도계·물결 아이콘 -->
+    <div class="stat-card card-coolant has-spark" id="cardCoolant">
+      <div class="card-head">
+        <span class="card-title">COOLANT</span>
+        <span class="card-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.9 13.4V5.2a1.1 1.1 0 0 1 2.2 0v8.2"/>
+            <circle cx="12" cy="15.8" r="2.5"/>
+            <path d="M3 21.4c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0"/>
+          </svg>
+        </span>
+      </div>
       <div class="val-group">
         <span class="val-num" id="valCoolant">--</span>
         <span class="val-unit">°C</span>
       </div>
+      <svg class="spark" id="sparkCoolant" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+        <path class="spark-fill" d=""/>
+        <path class="spark-line" d=""/>
+      </svg>
     </div>
 
-    <!-- [OIL TEMP 카드] -->
-    <div class="stat-card card-oil" id="cardOil">
-      <span class="card-title">OIL TEMP</span>
+    <!-- [OIL TEMP 카드] v2.25.0 미니 스파크라인 + 오일 캔·방울 아이콘 -->
+    <div class="stat-card card-oil has-spark" id="cardOil">
+      <div class="card-head">
+        <span class="card-title">OIL TEMP</span>
+        <span class="card-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="8.4" y="13.8" width="9.2" height="5.8" rx="1.1"/>
+            <path d="M11.6 13.8v-2.5a1.4 1.4 0 0 1 2.8 0v2.5"/>
+            <path d="M8.3 15.3 4 12.5"/>
+            <path d="M5.1 16.6C5.9 17.8 6.4 18.4 6.4 19.1a1.3 1.3 0 1 1-2.6 0C3.8 18.4 4.3 17.8 5.1 16.6Z"/>
+          </svg>
+        </span>
+      </div>
       <div class="val-group">
         <span class="val-num" id="valOil">--</span>
         <span class="val-unit">°C</span>
       </div>
+      <svg class="spark" id="sparkOil" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+        <path class="spark-fill" d=""/>
+        <path class="spark-line" d=""/>
+      </svg>
     </div>
 
-    <!-- [BATTERY 카드] -->
-    <div class="stat-card card-batt" id="cardVoltage">
-      <span class="card-title">BATTERY</span>
+    <!-- [BATTERY 카드] v2.25.0 미니 스파크라인 + 배터리(± 단자) 아이콘 -->
+    <div class="stat-card card-batt has-spark" id="cardVoltage">
+      <div class="card-head">
+        <span class="card-title">BATTERY</span>
+        <span class="card-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.6" y="8" width="18.8" height="11" rx="2"/>
+            <path d="M6.3 8V5.4h2.6V8M15.1 8V5.4h2.6V8"/>
+            <path d="M6.4 13.5h3.2M8 11.9v3.2"/>
+            <path d="M14.4 13.5h3.2"/>
+          </svg>
+        </span>
+      </div>
       <div class="val-group">
         <span class="val-num" id="valVoltage">--.-</span>
         <span class="val-unit">V</span>
       </div>
+      <svg class="spark" id="sparkVoltage" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+        <path class="spark-fill" d=""/>
+        <path class="spark-line" d=""/>
+      </svg>
     </div>
 
-    <!-- [LOAD 카드] (세로 전용) -->
+    <!-- [OUTSIDE 카드] v2.25.0 외기온 — OBD 0146 최우선 · Open-Meteo 날씨 폴백 · 3°C 이하 아이스 블루/눈꽃 -->
+    <div class="stat-card card-outside has-spark" id="cardOutside">
+      <div class="card-head">
+        <span class="card-title">OUTSIDE</span>
+        <span class="card-head-right">
+          <span class="source-badge" id="outsideSrc" aria-hidden="true"></span>
+          <span class="card-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9.4 13.6V5.2a1.5 1.5 0 0 1 3 0v8.4"/>
+              <circle cx="10.9" cy="16.1" r="2.6"/>
+              <path class="ico-flake" d="M18.6 4.4v5M16.4 5.65l4.4 2.5M20.8 5.65l-4.4 2.5"/>
+            </svg>
+          </span>
+        </span>
+      </div>
+      <div class="val-group">
+        <span class="val-num" id="valOutside">--</span>
+        <span class="val-unit">°C</span>
+      </div>
+      <svg class="spark" id="sparkOutside" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+        <path class="spark-fill" d=""/>
+        <path class="spark-line" d=""/>
+      </svg>
+    </div>
+
+    <!-- [LOAD 카드] 하단 진행 바(무채도 민트) — BOOST와 나란한 1칸 카드 -->
     <div class="stat-card card-load" id="cardLoad">
-      <span class="card-title">LOAD</span>
+      <div class="card-head">
+        <span class="card-title">LOAD</span>
+        <span class="card-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 19.5v-4M9.7 19.5v-7.5M14.3 19.5v-11M19 19.5v-14.5"/>
+          </svg>
+        </span>
+      </div>
       <div class="val-group">
         <span class="val-num" id="valLoad">--</span>
         <span class="val-unit">%</span>
+      </div>
+      <div class="load-track">
+        <div class="load-fill" id="loadFill"></div>
       </div>
     </div>
 
@@ -1350,6 +1562,7 @@ const vizCtx = vizCanvas.getContext('2d',{alpha:false});
 let currentIntensity = 0.35;
 let liveRpm = 0, liveSpeed = 0, liveCoolant = null;
 let liveOilTemp = null, liveLoad = null, liveVoltage = null, liveBoost = null;
+let liveOutside = null; // v2.25.0: 외기온 (OBD 0146 또는 Open-Meteo 폴백)
 let ambientParticles = [], ambientPhase = 0, ambientLast = 0, ambientFrame = 0;
 let vizCol = {r:145,g:151,b:158};
 const telemetryChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('essenza-obd-telemetry') : null;
@@ -1377,7 +1590,8 @@ function publishTelemetry(){
     source:'essenza-obd', timestamp:Date.now(),
     connected:!!connected,
     rpm:liveRpm, speed:liveSpeed, coolant:liveCoolant,
-    oilTemp:liveOilTemp, load:liveLoad, voltage:liveVoltage, boost:liveBoost
+    oilTemp:liveOilTemp, load:liveLoad, voltage:liveVoltage, boost:liveBoost,
+    outside:liveOutside
   };
   persistTelemetry(packet);
   if(telemetryChannel) telemetryChannel.postMessage(packet);
@@ -1596,13 +1810,15 @@ function updateCoolant(temp) {
   $('valCoolant').textContent = text;
 
   const card = $('cardCoolant');
-  if (!card) return;
-  card.className = 'stat-card card-coolant';
-  if (temp !== null && temp !== undefined) {
-    if (temp < 60) card.classList.add('state-cold');
-    else if (temp >= 108) card.classList.add('state-danger');
-    else if (temp >= 100) card.classList.add('state-warn');
+  if (card) {
+    card.classList.remove('state-cold', 'state-warn', 'state-danger');
+    if (temp !== null && temp !== undefined) {
+      if (temp < 60) card.classList.add('state-cold');
+      else if (temp >= 108) card.classList.add('state-danger');
+      else if (temp >= 100) card.classList.add('state-warn');
+    }
   }
+  sparkPush('coolant', liveCoolant, demoActive ? SPARK_DEMO_MS : SPARK_SAMPLE_MS);
 }
 
 function updateOilTemp(temp) {
@@ -1612,12 +1828,14 @@ function updateOilTemp(temp) {
   $('valOil').textContent = text;
 
   const card = $('cardOil');
-  if (!card) return;
-  card.className = 'stat-card card-oil';
-  if (temp !== null && temp !== undefined) {
-    if (temp >= 125) card.classList.add('state-danger');
-    else if (temp >= 115) card.classList.add('state-warn');
+  if (card) {
+    card.classList.remove('state-warn', 'state-danger');
+    if (temp !== null && temp !== undefined) {
+      if (temp >= 125) card.classList.add('state-danger');
+      else if (temp >= 115) card.classList.add('state-warn');
+    }
   }
+  sparkPush('oil', liveOilTemp, demoActive ? SPARK_DEMO_MS : SPARK_SAMPLE_MS);
 }
 
 function updateBattery(volts) {
@@ -1627,13 +1845,15 @@ function updateBattery(volts) {
   $('valVoltage').textContent = text;
 
   const card = $('cardVoltage');
-  if (!card) return;
-  card.className = 'stat-card card-batt';
-  if (volts !== null && volts !== undefined) {
-    if (volts < 12.0) card.classList.add('state-danger');
-    else if (volts < 12.5) card.classList.add('state-warn');
-    else if (volts > 15.0) card.classList.add('state-danger');
+  if (card) {
+    card.classList.remove('state-warn', 'state-danger');
+    if (volts !== null && volts !== undefined) {
+      if (volts < 12.0) card.classList.add('state-danger');
+      else if (volts < 12.5) card.classList.add('state-warn');
+      else if (volts > 15.0) card.classList.add('state-danger');
+    }
   }
+  sparkPush('battery', liveVoltage, demoActive ? SPARK_DEMO_MS : SPARK_SAMPLE_MS);
 }
 
 function updateEngineLoad(load) {
@@ -1642,12 +1862,253 @@ function updateEngineLoad(load) {
   const text = (load === null || load === undefined) ? '--' : Math.round(load);
   $('valLoad').textContent = text;
 
-  const card = $('cardLoad');
-  if (!card) return;
-  card.className = 'stat-card card-load';
-  if (load !== null && load !== undefined && load >= 85) {
-    card.classList.add('state-warn');
+  const fill = $('loadFill');
+  if (fill) {
+    const pct = (load === null || load === undefined) ? 0 : Math.max(0, Math.min(100, Number(load)));
+    fill.style.width = pct.toFixed(1) + '%';
   }
+
+  const card = $('cardLoad');
+  if (card) {
+    card.classList.remove('state-warn');
+    if (load !== null && load !== undefined && load >= 85) {
+      card.classList.add('state-warn');
+    }
+  }
+}
+
+// --- 5.5 v2.25.0 미니 스파크라인 4종 (COOLANT · OIL TEMP · BATTERY · OUTSIDE) ---
+//   외부 차트 라이브러리 없이 인라인 SVG(viewBox 0 0 100 32, preserveAspectRatio=none)를 카드 하단에 절대 배치한다.
+//   메트릭별로 최근 샘플만 메모리 배열에 유지(냉각수·오일·배터리 최대 180개 ≒ 15분, 외기온 최대 36개)하고
+//   rAF로 한 프레임에 한 번에 최대 64점으로 다운샘플해 path d만 갱신한다(오디오 스레드 부담 없음).
+const SPARK_SAMPLE_MS = 5000;      // 실측 샘플 최소 간격 (냉각수·오일·배터리)
+const SPARK_DEMO_MS = 260;         // 데모 모드 샘플 간격
+const SPARK_MAX = { coolant: 180, oil: 180, battery: 180, outside: 36 };
+const SPARK_MIN_SPAN = { coolant: 16, oil: 16, battery: 1.6, outside: 4 };
+const SPARK_SMOOTH = 0.45;         // 경미한 EMA 완만화(실측 잡음·데모 전압 진동을 선으로 부드럽게)
+const spark = {
+  coolant: { pts: [], last: 0, lastVal: null, svg: 'sparkCoolant' },
+  oil:     { pts: [], last: 0, lastVal: null, svg: 'sparkOil' },
+  battery: { pts: [], last: 0, lastVal: null, svg: 'sparkVoltage' },
+  outside: { pts: [], last: 0, lastVal: null, svg: 'sparkOutside' }
+};
+const sparkDirty = { coolant: false, oil: false, battery: false, outside: false };
+let sparkRaf = 0;
+
+function sparkPush(key, value, intervalMs) {
+  const s = spark[key];
+  if (!s) return;
+  if (value === null || value === undefined) return;
+  const v = Number(value);
+  if (!Number.isFinite(v)) return;
+  const now = performance.now();
+  if (intervalMs && s.pts.length && now - s.last < intervalMs * 0.9) return;
+  s.last = now;
+  const smooth = (typeof s.lastVal === 'number') ? s.lastVal + (v - s.lastVal) * SPARK_SMOOTH : v;
+  s.lastVal = smooth;
+  s.pts.push(smooth);
+  const max = SPARK_MAX[key];
+  if (s.pts.length > max) s.pts.splice(0, s.pts.length - max);
+  sparkDirty[key] = true;
+  scheduleSparkRender();
+}
+
+function scheduleSparkRender() {
+  if (sparkRaf) return;
+  sparkRaf = requestAnimationFrame(() => {
+    sparkRaf = 0;
+    for (const key in sparkDirty) {
+      if (!sparkDirty[key]) continue;
+      sparkDirty[key] = false;
+      renderSpark(key);
+    }
+  });
+}
+
+function renderSpark(key) {
+  const s = spark[key];
+  const svg = $(s.svg);
+  if (!svg) return;
+  const line = svg.querySelector('.spark-line');
+  const fill = svg.querySelector('.spark-fill');
+  if (!line || !fill) return;
+  const pts = s.pts;
+  const n = pts.length;
+  if (!n) { line.setAttribute('d', ''); fill.setAttribute('d', ''); return; }
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) { const v = pts[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  const span = Math.max(hi - lo, SPARK_MIN_SPAN[key]);
+  const mid = (hi + lo) / 2;
+  const bottom = mid - span / 2;
+  const W = 100, TOP = 2.5, BOT = 30.5;
+  const yOf = v => BOT - ((v - bottom) / span) * (BOT - TOP);
+  let d;
+  if (n === 1) {
+    const y = yOf(pts[0]).toFixed(2);
+    d = 'M0 ' + y + ' L100 ' + y;
+  } else {
+    const count = n > 64 ? 64 : n;
+    const step = n > 64 ? (n - 1) / (count - 1) : 1;
+    const segs = [];
+    for (let i = 0; i < count; i++) {
+      const idx = Math.round(i * step);
+      const x = (idx / (n - 1)) * W;
+      segs.push((i === 0 ? 'M' : 'L') + x.toFixed(2) + ' ' + yOf(pts[idx]).toFixed(2));
+    }
+    d = segs.join(' ');
+  }
+  line.setAttribute('d', d);
+  fill.setAttribute('d', d + ' L100 32 L0 32 Z');
+}
+
+function clearSparks() {
+  for (const key in spark) {
+    spark[key].pts = [];
+    spark[key].last = 0;
+    spark[key].lastVal = null;
+    sparkDirty[key] = true;
+  }
+  scheduleSparkRender();
+}
+
+// 데모 모드: 스파크라인이 바로 보이도록 완만한 초기 곡선 30점을 심는다(끝값은 데모 시작값과 이어지게).
+function seedDemoSparks() {
+  const n = 30;
+  const ramp = (from, to, power) => Array.from({ length: n }, (_, i) => {
+    const t = i / (n - 1);
+    return from + (to - from) * (1 - Math.pow(1 - t, power));
+  });
+  const ripple = (arr, amp, freq) => arr.map((v, i) => v + Math.sin(i * freq) * amp);
+  spark.coolant.pts = ripple(ramp(43, 54, 2.4), 0.22, 0.6);
+  spark.oil.pts = ripple(ramp(69, 87, 2.0), 0.3, 0.5);
+  spark.battery.pts = Array.from({ length: n }, (_, i) => 13.82 + Math.sin(i * 0.55) * 0.06 + (i % 7 === 0 ? 0.04 : 0));
+  spark.outside.pts = ripple(ramp(-4.6, -2.4, 1.3), 0.1, 0.7);
+  const now = performance.now();
+  for (const key in spark) {
+    const pts = spark[key].pts;
+    spark[key].last = now;
+    spark[key].lastVal = pts[pts.length - 1];
+    sparkDirty[key] = true;
+  }
+  scheduleSparkRender();
+}
+
+// --- 5.6 v2.25.0 외기온 (OUTSIDE) ---
+//   우선순위 1: OBD-II 표준 PID 0146 (Ambient Air Temp, A - 40 °C, 유효 -40..80 °C) — 느린 층에서 30 s마다.
+//   우선순위 2: 0146 미지원/무응답 시 Open-Meteo 현재 기온을 10분마다.
+//     위치: navigator.geolocation(최대 10분 캐시, 8초 타임아웃) → 실패/거부 시 localStorage(obd_last_geo) 마지막 좌표.
+//     성공한 좌표는 obd_last_geo에 저장. 거부·오류는 콘솔에 반복 출력하지 않고 조용히 폴백한다.
+const OUTSIDE_PID_EVERY_MS = 30000;
+const OUTSIDE_PID_FAIL_LIMIT = 2;
+const WEATHER_REFRESH_MS = 600000;
+const GEO_STORAGE_KEY = 'obd_last_geo';
+const OUTSIDE_STATE = { obdFails: 0, obdUnsupported: false, obdVal: null, weatherVal: null };
+let weatherTimer = null, weatherBusy = false;
+
+function readSavedGeo() {
+  try {
+    const raw = localStorage.getItem(GEO_STORAGE_KEY);
+    if (!raw) return null;
+    const g = JSON.parse(raw);
+    if (g && Number.isFinite(g.lat) && Number.isFinite(g.lon) && Math.abs(g.lat) <= 90 && Math.abs(g.lon) <= 180) {
+      return { lat: g.lat, lon: g.lon };
+    }
+  } catch (e) {}
+  return null;
+}
+
+function saveGeo(lat, lon) {
+  try {
+    localStorage.setItem(GEO_STORAGE_KEY, JSON.stringify({ lat: Number(lat.toFixed(4)), lon: Number(lon.toFixed(4)), ts: Date.now() }));
+  } catch (e) {}
+}
+
+function resolveGeo() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) { resolve(readSavedGeo()); return; }
+    let settled = false;
+    const done = geo => { if (!settled) { settled = true; resolve(geo || readSavedGeo()); } };
+    try {
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const lat = pos.coords.latitude, lon = pos.coords.longitude;
+          if (Number.isFinite(lat) && Number.isFinite(lon)) { saveGeo(lat, lon); done({ lat, lon }); }
+          else done(null);
+        },
+        () => done(null),
+        { maximumAge: 600000, timeout: 8000 }
+      );
+    } catch (e) { done(null); }
+  });
+}
+
+async function fetchWeatherTemp(geo) {
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(geo.lat) +
+    '&longitude=' + encodeURIComponent(geo.lon) + '&current=temperature_2m';
+  const resp = await fetch(url, { cache: 'no-store' });
+  if (!resp.ok) throw new Error('open-meteo http ' + resp.status);
+  const json = await resp.json();
+  const t = json && json.current ? Number(json.current.temperature_2m) : NaN;
+  return Number.isFinite(t) ? t : null;
+}
+
+async function refreshWeatherTemp(force) {
+  const live = () => force || connected || demoActive;
+  if (weatherBusy || !live()) return;
+  weatherBusy = true;
+  try {
+    const geo = await resolveGeo();
+    if (!geo || !live()) return;
+    const t = await fetchWeatherTemp(geo);
+    if (t === null || !live()) return;
+    OUTSIDE_STATE.weatherVal = t;
+    if (OUTSIDE_STATE.obdVal === null) updateOutside(t, 'weather');
+  } catch (e) {
+    // 날씨 조회 실패는 조용히 무시하고 다음 주기에 다시 시도한다.
+  } finally {
+    weatherBusy = false;
+  }
+}
+
+function startWeatherFallback() {
+  if (weatherTimer) return;
+  refreshWeatherTemp();
+  weatherTimer = setInterval(refreshWeatherTemp, WEATHER_REFRESH_MS);
+}
+
+function stopWeatherFallback() {
+  if (weatherTimer) { clearInterval(weatherTimer); weatherTimer = null; }
+  weatherBusy = false;
+  OUTSIDE_STATE.weatherVal = null;
+}
+
+function resetOutsideSession() {
+  stopWeatherFallback();
+  OUTSIDE_STATE.obdFails = 0;
+  OUTSIDE_STATE.obdUnsupported = false;
+  OUTSIDE_STATE.obdVal = null;
+  updateOutside(null, null);
+  clearSparks();
+}
+
+function updateOutside(temp, src) {
+  const valid = temp !== null && temp !== undefined && Number.isFinite(Number(temp));
+  liveOutside = valid ? Number(temp) : null;
+  publishTelemetry();
+  const valEl = $('valOutside');
+  if (valEl) valEl.textContent = valid ? String(Math.round(liveOutside)) : '--';
+  const badge = $('outsideSrc');
+  if (badge) {
+    const label = valid ? (src === 'obd' ? 'OBD' : src === 'weather' ? '날씨' : '') : '';
+    if (badge.textContent !== label) badge.textContent = label;
+    badge.className = 'source-badge' + (label === 'OBD' ? ' is-obd' : label === '날씨' ? ' is-weather' : '');
+  }
+  const card = $('cardOutside');
+  if (card) {
+    card.classList.remove('state-ice');
+    if (valid && liveOutside <= 3) card.classList.add('state-ice');
+  }
+  if (valid) sparkPush('outside', liveOutside, demoActive ? SPARK_DEMO_MS : 0);
 }
 
 // --- 6. BLE OBD-II 통신 및 상태 관리 ---
@@ -2160,8 +2621,9 @@ const POLL_OIL_EVERY_MS = 8000;   // 오일온도(015C 또는 조건 충족 시 
 const POLL_OIL_RETRY_MS = 4000;   // 오일온도 조회 실패 직후 다음 시도 간격(3회 연속 실패 판정을 빨리)
 const POLL_BATTERY_EVERY_MS = 10000;
 const POLL_BARO_EVERY_MS = 30000;
+const POLL_OUTSIDE_EVERY_MS = OUTSIDE_PID_EVERY_MS;   // v2.25.0: 외기온 PID 0146 — 30 s (느린 층)
 const pollStats = {
-  turns: 0, fast: { '0D': 0, '0C': 0, '04': 0 }, slow: { map: 0, coolant: 0, oil: 0, battery: 0, baro: 0 }, slowLog: []
+  turns: 0, fast: { '0D': 0, '0C': 0, '04': 0 }, slow: { map: 0, coolant: 0, oil: 0, battery: 0, baro: 0, outside: 0 }, slowLog: []
 };
 
 // 실시간 폴링 루프
@@ -2170,7 +2632,7 @@ async function poll() {
   polling = true;
   let mapVal = null, baroVal = null;
   pollStats.turns = 0; pollStats.fast = { '0D': 0, '0C': 0, '04': 0 };
-  pollStats.slow = { map: 0, coolant: 0, oil: 0, battery: 0, baro: 0 }; pollStats.slowLog = [];
+  pollStats.slow = { map: 0, coolant: 0, oil: 0, battery: 0, baro: 0, outside: 0 }; pollStats.slowLog = [];
 
   const applyBoost = () => {
     if (mapVal !== null && baroVal !== null) {
@@ -2205,7 +2667,28 @@ async function poll() {
       const v = await pid("33", 1, a => a);
       if (v !== null) { baroVal = v; applyBoost(); }
     } };
-  const slowTasks = [mapTask, coolantTask, oilTask, batteryTask, baroTask];
+  // v2.25.0: 외기온 PID 0146(느린 층, 30 s). 미지원/무응답이면 Open-Meteo 10분 폴백을 켠다.
+  // 한 번 미지원으로 확정되면 이번 세션에서는 더 보내지 않는다(015C 오일온도와 같은 방식).
+  const outsideTask = { name: 'outside', every: POLL_OUTSIDE_EVERY_MS, last: -1e15, run: async () => {
+      if (OUTSIDE_STATE.obdUnsupported) return;
+      const v = await pid("46", 1, a => a - 40);
+      if (v !== null && Number.isFinite(v) && v >= -40 && v <= 80) {
+        OUTSIDE_STATE.obdFails = 0;
+        OUTSIDE_STATE.obdVal = v;
+        updateOutside(v, 'obd');
+        return;
+      }
+      OUTSIDE_STATE.obdFails++;
+      if (OUTSIDE_STATE.obdFails >= OUTSIDE_PID_FAIL_LIMIT) {
+        OUTSIDE_STATE.obdUnsupported = true;
+        log('외기온 PID 0146 미지원 — Open-Meteo 날씨 폴백 사용');
+      }
+      if (OUTSIDE_STATE.obdVal === null) {
+        startWeatherFallback();
+        if (OUTSIDE_STATE.weatherVal !== null) updateOutside(OUTSIDE_STATE.weatherVal, 'weather');
+      }
+    } };
+  const slowTasks = [mapTask, coolantTask, oilTask, batteryTask, baroTask, outsideTask];
 
   try {
     while (connected) {
@@ -2279,6 +2762,7 @@ async function startBLE() {
       stopDtcMonitor();
       resetDtcVehicleState();
       resetOilSession();
+      resetOutsideSession();
       log("GATT disconnected");
       // Keep the dashboard immersive after an OBD disconnect.
       if (autoRoutine && document.visibilityState === 'visible') enableWakeLock();
@@ -2319,6 +2803,7 @@ function disconnectBLE() {
   stopDtcMonitor();
   resetDtcVehicleState();
   resetOilSession();
+  resetOutsideSession();
   // Keep fullscreen and screen-on mode when the OBD adapter is disconnected.
 }
 
@@ -2333,6 +2818,8 @@ function startDemo() {
   setUIConnectedState('demo');
   resetDtcVehicleState();
   resetOilSession();
+  resetOutsideSession();
+  seedDemoSparks();
   $('modalDemoBtn').textContent = 'DEMO MODE: ON';
   $('modalDemoBtn').classList.add('is-active');
 
@@ -2380,6 +2867,8 @@ function startDemo() {
 
     voltSim = 13.8 + Math.sin(demoPhase) * 0.3;
     const loadSim = Math.min(96, Math.max(18, (currentRpm / 7500) * 100));
+    // v2.25.0: 데모 외기온 — 영하권을 완만하게 흐르는 샘플값(날씨 배지 · 아이스 블루 상태 확인용)
+    const outsideSim = -2.4 + Math.sin(demoPhase * 0.1) * 0.5;
 
     updateSpeed(currentSpeed);
     updateRpm(currentRpm);
@@ -2388,6 +2877,7 @@ function startDemo() {
     updateOilTemp(oilSim);
     updateBattery(voltSim);
     updateEngineLoad(loadSim);
+    updateOutside(outsideSim, 'weather');
   }, 60);
 }
 
@@ -2408,6 +2898,7 @@ function stopDemo() {
   updateOilTemp(null);
   updateBattery(null);
   updateEngineLoad(null);
+  resetOutsideSession();
 }
 
 // --- 7.5 경고 아이콘 · 전체 스캔(DTC) · 한글 DTC 사전 (v2.12.0) ---
@@ -3188,9 +3679,48 @@ window.__obdOilTest = {
 window.__obdPollTest = {
   config: {
     restMs: POLL_REST_MS, mapMs: POLL_MAP_EVERY_MS, coolantMs: POLL_COOLANT_EVERY_MS,
-    oilMs: POLL_OIL_EVERY_MS, oilRetryMs: POLL_OIL_RETRY_MS, batteryMs: POLL_BATTERY_EVERY_MS, baroMs: POLL_BARO_EVERY_MS
+    oilMs: POLL_OIL_EVERY_MS, oilRetryMs: POLL_OIL_RETRY_MS, batteryMs: POLL_BATTERY_EVERY_MS, baroMs: POLL_BARO_EVERY_MS,
+    outsideMs: POLL_OUTSIDE_EVERY_MS
   },
   getStats: () => JSON.parse(JSON.stringify(pollStats))
+};
+
+// 테스트용 노출 (v2.25.0 미니 스파크라인 · 외기온 0146/Open-Meteo 폴백 검증)
+window.__obdSparkTest = {
+  config: {
+    sampleMs: SPARK_SAMPLE_MS, demoMs: SPARK_DEMO_MS, max: SPARK_MAX, minSpan: SPARK_MIN_SPAN,
+    outsidePidMs: OUTSIDE_PID_EVERY_MS, outsideFailLimit: OUTSIDE_PID_FAIL_LIMIT, weatherMs: WEATHER_REFRESH_MS, geoKey: GEO_STORAGE_KEY
+  },
+  getHistory: () => JSON.parse(JSON.stringify({
+    coolant: spark.coolant.pts, oil: spark.oil.pts, battery: spark.battery.pts, outside: spark.outside.pts
+  })),
+  getPaths: () => {
+    const out = {};
+    for (const key in spark) {
+      const svg = $(spark[key].svg);
+      if (!svg) { out[key] = null; continue; }
+      const line = svg.querySelector('.spark-line'), fill = svg.querySelector('.spark-fill');
+      out[key] = { line: line.getAttribute('d') || '', fill: fill.getAttribute('d') || '' };
+    }
+    return out;
+  },
+  push: sparkPush,
+  seed: seedDemoSparks,
+  clear: clearSparks,
+  updateOutside,
+  updateCoolant,
+  updateOilTemp,
+  updateBattery,
+  updateEngineLoad,
+  refreshWeather: refreshWeatherTemp,
+  setObdVal: v => { OUTSIDE_STATE.obdVal = v; },
+  resetOutside: resetOutsideSession,
+  getOutside: () => JSON.parse(JSON.stringify({
+    live: liveOutside, obdFails: OUTSIDE_STATE.obdFails, obdUnsupported: OUTSIDE_STATE.obdUnsupported,
+    obdVal: OUTSIDE_STATE.obdVal, weatherVal: OUTSIDE_STATE.weatherVal, weatherActive: !!weatherTimer,
+    badge: $('outsideSrc') ? $('outsideSrc').textContent : '', cardClass: $('cardOutside') ? $('cardOutside').className : '',
+    valueText: $('valOutside') ? $('valOutside').textContent : ''
+  }))
 };
 
 // --- 8. 화면 유지(WakeLock) & 풀스크린 & 제어 루틴 ---
