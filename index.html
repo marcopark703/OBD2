@@ -1027,20 +1027,27 @@ body.is-connected .bottom-controls{
   border:1px solid var(--panel-border);border-radius:var(--radius-md);background:var(--card-bg);color:var(--text-primary);
   cursor:pointer;transition:border-color .18s,background .18s,box-shadow .18s;
 }
+/* v2.25.3: remembered preset while power OFF is subdued; the bright --accent highlight only when power ON (.live) */
 .vs-card.selected{
+  border-color:rgba(154,174,168,.42);background:#101817;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+}
+.vs-card.selected.live{
   border-color:var(--accent);background:#12211e;
   box-shadow:inset 0 1px 0 rgba(0,229,199,.35), 0 0 0 1px rgba(0,229,199,.55);
 }
 .vs-media{position:relative;width:100%;aspect-ratio:16/9;background:#070b0a;overflow:hidden;border-bottom:1px solid var(--panel-border)}
 .vs-media img{width:100%;height:100%;object-fit:cover;display:block;opacity:.88}
-.vs-card.selected .vs-media img{opacity:1}
+.vs-card.selected .vs-media img{opacity:.9}
+.vs-card.selected.live .vs-media img{opacity:1}
 .vs-icon{
   position:absolute;top:8px;left:8px;z-index:2;width:26px;height:26px;border-radius:8px;
   display:grid;place-items:center;background:rgba(9,13,12,.74);
   -webkit-backdrop-filter:blur(10px) saturate(160%);backdrop-filter:blur(10px) saturate(160%);
   border:1px solid rgba(255,255,255,.12);color:var(--text-primary);
 }
-.vs-card.selected .vs-icon{border-color:var(--accent);color:var(--accent)}
+.vs-card.selected .vs-icon{border-color:rgba(154,174,168,.45);color:var(--text-secondary)}
+.vs-card.selected.live .vs-icon{border-color:var(--accent);color:var(--accent)}
 .vs-icon svg{width:14px;height:14px;display:block}
 .vs-card-body{padding:10px 11px 11px;display:flex;flex-direction:column;gap:2px}
 .vs-card-body b{font-size:13.5px;font-weight:700}
@@ -4116,6 +4123,26 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     <span class="vs-badge" id="vsObdBadge"><i></i><span id="vsObdText">STANDBY</span></span>
   </div>
   <div class="vs-body">
+    <section class="vs-panel vs-panel-glass">
+      <div class="vs-power-row">
+        <button class="vs-power-btn" id="vsPowerBtn" type="button" aria-pressed="false">
+          <span class="vs-power-dot"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.6 6.8a8 8 0 1 0 10.8 0"/></svg></span>
+          <span><b>가상 사운드</b><small id="vsPowerState">OFF</small></span>
+        </button>
+        <div class="vs-vol">
+          <div class="vs-vol-head"><span>MASTER VOLUME</span><output id="vsVolVal">70%</output></div>
+          <input id="vsVol" type="range" min="0" max="100" step="1" value="70">
+        </div>
+      </div>
+      <div class="vs-row">
+        <div><b>주행 구간 모드 (풀 스케일링)</b><small>단순히 자르지 않고 음높이·필터·매끈 커브 전체를 해당 속도 구간에 맞춰 압축/확장합니다.</small></div>
+      </div>
+      <div class="vs-chips" id="vsFades">
+        <button class="vs-chip" type="button" data-vs-fade="60" aria-pressed="false">시내 (~60 km/h)</button>
+        <button class="vs-chip" type="button" data-vs-fade="100" aria-pressed="true">외곽 (~100 km/h)</button>
+      </div>
+    </section>
+
     <section class="vs-panel">
       <div class="vs-head"><h3>음색 프리셋</h3><span>5 STYLES · CLEAN &amp; BALANCED</span></div>
       <div class="vs-presets" id="vsPresets">
@@ -4157,26 +4184,6 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       </div>
     </section>
 
-    <section class="vs-panel vs-panel-glass">
-      <div class="vs-power-row">
-        <button class="vs-power-btn" id="vsPowerBtn" type="button">
-          <span class="vs-power-dot"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.6 6.8a8 8 0 1 0 10.8 0"/></svg></span>
-          <span><b>가상 사운드</b><small id="vsPowerState">OFF</small></span>
-        </button>
-        <div class="vs-vol">
-          <div class="vs-vol-head"><span>MASTER VOLUME</span><output id="vsVolVal">70%</output></div>
-          <input id="vsVol" type="range" min="0" max="100" step="1" value="70">
-        </div>
-      </div>
-      <div class="vs-row">
-        <div><b>주행 구간 모드 (풀 스케일링)</b><small>단순히 자르지 않고 음높이·필터·매끈 커브 전체를 해당 속도 구간에 맞춰 압축/확장합니다.</small></div>
-      </div>
-      <div class="vs-chips" id="vsFades">
-        <button class="vs-chip" type="button" data-vs-fade="60" aria-pressed="false">시내 (~60 km/h)</button>
-        <button class="vs-chip" type="button" data-vs-fade="100" aria-pressed="true">외곽 (~100 km/h)</button>
-      </div>
-    </section>
-
     <section class="vs-panel">
       <div class="vs-head"><h3>미리 듣기</h3><span>0 → 60 → 100 → 0 KM/H</span></div>
       <button class="vs-demo-btn" id="vsDemoBtn" type="button">시연 (저속 → 가속 → 항속 → 재가속 → 천천히 정차)</button>
@@ -4184,7 +4191,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.24.0"></script>
+<script src="./sound-engine.js?v=2.25.3"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
@@ -4205,13 +4212,27 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const DEMO_LABEL_BUSY = '시연 중 (저속 → 가속 → 항속 → 재가속 → 천천히 정차)…';
   function demoLabels() { return [DEMO_LABEL_IDLE, DEMO_LABEL_BUSY]; }
 
+  // v2.25.3: concise power subtitle — 04/05 idle immediately, 01–03 wake once the car moves.
+  function powerNote(st) {
+    if (!st.power) return 'OFF';
+    if (st.preset === 'v8' || st.preset === 'harley') return 'ON · 아이들 대기';
+    return st.speed > 0 ? 'ON' : 'ON · 주행 시 재생';
+  }
+
   function syncUI(st) {
     openP && openP.classList.toggle('is-on', st.power);
     pwrBtn.classList.toggle('on', st.power);
-    pwrState.textContent = st.power ? 'ON' : 'OFF';
+    pwrBtn.setAttribute('aria-pressed', String(!!st.power));
+    pwrState.textContent = powerNote(st);
     vol.value = Math.round(st.volume * 100);
     volVal.textContent = vol.value + '%';
-    document.querySelectorAll('[data-vs-preset]').forEach(b => b.classList.toggle('selected', b.dataset.vsPreset === st.preset));
+    document.querySelectorAll('[data-vs-preset]').forEach(b => {
+      const sel = b.dataset.vsPreset === st.preset;
+      const live = sel && !!st.power;   // bright --accent only while power is ON
+      b.classList.toggle('selected', sel);
+      b.classList.toggle('live', live);
+      b.setAttribute('aria-pressed', String(live));
+    });
     document.querySelectorAll('[data-vs-fade]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vsFade) === st.fadeSpeed)));
     if (demoBtn && !demoBtn.disabled) demoBtn.textContent = demoLabels()[0];
   }
@@ -4227,8 +4248,17 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   S.onChange(syncUI);
   syncUI(S.getState());
 
-  const open = () => { refreshObdBadge(); ov.classList.add('open'); };
-  const close = () => { ov.classList.remove('open'); };
+  let liveSync = null;
+  const open = () => {
+    refreshObdBadge();
+    syncUI(S.getState());
+    ov.classList.add('open');
+    if (liveSync === null) liveSync = setInterval(() => syncUI(S.getState()), 400);
+  };
+  const close = () => {
+    ov.classList.remove('open');
+    if (liveSync !== null) { clearInterval(liveSync); liveSync = null; }
+  };
   openP && openP.addEventListener('click', open);
   closeBtn.addEventListener('click', close);
   pwrBtn.addEventListener('click', () => S.togglePower());

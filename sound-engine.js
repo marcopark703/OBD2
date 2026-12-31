@@ -1,4 +1,4 @@
-/* OBD2 Virtual Drive Sound Engine — v2.24.0 (04 Muscle V8 / 05 Harley V-Twin 잔여 언더런 수정: combustion-worklet 엔벨로프 Math.exp 제거; v2.23.0 사운드 디자인·UI 유지)
+/* OBD2 Virtual Drive Sound Engine — v2.25.3 (가상 사운드 전원 ON 즉시 깨우기: AudioContext resume 완료 후 apply 재실행; v2.24.0 사운드 디자인·레벨 유지)
  * Pure Web Audio API · 72Hz master sub-cut HPF (keeps warm Taycan bodySub for 01 & 03; Deep Horizon has its own 62 Hz)
  * 01 Electric Glide: original NOCAN Taycan 58Hz Shepard Tone + bodySub/5th + inverse wobble
  * 02 Deep Horizon (preset 'future', v2.22.0): THX Deep Note-inspired real-time choir bloom (ported from scratch/thx-choir/gen.py)
@@ -152,6 +152,10 @@
  *            combustion-worklet.js?v=2.24.0 (audioWorklet.addModule), sw.js CACHE_NAME obd-dashboard-v2.24.0 with the
  *            versioned URLs in FILES — so Android Chrome cannot keep serving the stale worklet.
  *          Sound design, levels, presets 01–05, chords, the 22 s demo curve, theme.css and the UI are unchanged.
+ * v2.25.3: Android Chrome에서 전원 ON 탭을 받은 직후 AudioContext가 아직 'suspended'인 동안의 첫 apply(true)가
+ *          버려지면(특히 Engine_Sim 04/05) 소리가 늦게나 안 깼다. setPower(true)는 즉시 apply(true)를 부르고,
+ *          ctx.state !== 'running'이면 ctx.resume()이 끝나는 순간 state.power || demoTimer !== null일 때
+ *          apply(true)를 한 번 더 실행한다. runDemo()·사운드 합성·프리셋·AUDIO_LATENCY_HINT·22 s 데모 커브는 무변경.
  */
 (function (global) {
   'use strict';
@@ -1574,6 +1578,19 @@
       allowEngineSimRetryNow();   // v2.23.0: explicit power-on retries a failed Engine_Sim init immediately
       ensureAudio();
       apply(true);
+      // v2.25.3: Android Chrome can still be resuming the AudioContext from the tap gesture when the first
+      // apply(true) runs (ctx.state === 'suspended'), dropping that wake-up. Once resume() settles, run
+      // apply(true) again so the selected preset (including Engine_Sim 04/05) wakes immediately.
+      if (ctx && ctx.state !== 'running') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (state.power || demoTimer !== null) apply(true);
+            }).catch(() => {});
+          }
+        } catch (_) {}
+      }
     } else {
       apply(true);
       scheduleSuspend(240);
