@@ -785,9 +785,12 @@ body.is-connected .bottom-controls{
 }
 
 /* ========================================================
-   ★ 세로 모드 (PORTRAIT) - 단일 그리드 정렬
+   ★ 세로 모드 (PORTRAIT) — 좁은 세로 화면(폰·폴드5 커버) 전용 2×3 슬림 그리드
+   v2.25.1: 카드 3행 높이를 ~95px(기존 ~139px의 약 70%)로 슬림화하고,
+   남는 높이를 1fr 클러스터 행에 몰아 RPM 아크·속도계에 숨 쉴 여백을 준다.
+   ★ 680px 이상(폴드5 펼친 세로 포함)은 아래 날개(WING) 레이아웃을 쓴다.
    ======================================================== */
-@media (orientation: portrait) {
+@media (orientation: portrait) and (max-width: 679px) {
   .dashboard-grid{
     grid-template-areas:
       "cluster cluster"
@@ -795,7 +798,7 @@ body.is-connected .bottom-controls{
       "batt    outside"
       "boost   load";
     grid-template-columns:repeat(2, minmax(0, 1fr));
-    grid-template-rows:auto repeat(3, minmax(0, 1fr));
+    grid-template-rows:minmax(0, 1fr) repeat(3, clamp(84px, 11.3vh, 100px));
     gap:clamp(5px, 0.9vh, 7px);
   }
   .main-cluster{ grid-area: cluster; }
@@ -805,12 +808,27 @@ body.is-connected .bottom-controls{
   .card-outside{ grid-area: outside; }
   .card-boost  { grid-area: boost; }
   .card-load   { grid-area: load; }
+
+  /* 슬림 카드 내부 여백 압축 — 수치와 스파크라인 사이 간격 확보 */
+  .stat-card{
+    padding:clamp(5px, 0.8vh, 8px) clamp(8px, 1.4vw, 12px);
+  }
+  .has-spark .val-group,
+  .card-boost .val-group,
+  .card-load .val-group{
+    margin-top:clamp(1px, 0.4vh, 4px);
+  }
+  .spark{
+    height:40%;
+  }
 }
 
 /* ========================================================
-   ★ 가로 모드 (LANDSCAPE) - 3열 와이드 날개 정렬
+   ★ 펼친 화면 · 가로 모드 (WING) - 3열 와이드 날개 정렬
+   v2.25.1: 가로 방향뿐 아니라 680px 이상이면 세로로 들고 있어도(폴드5 펼친 면)
+   좌우 3단 날개 배치를 쓴다.
    ======================================================== */
-@media (orientation: landscape) {
+@media (orientation: landscape), (min-width: 680px) {
   .app{
     padding:clamp(4px, 1.4vh, 10px) clamp(10px, 2.5vw, 20px);
     gap:clamp(4px, 1vh, 8px);
@@ -878,6 +896,15 @@ body.is-connected .bottom-controls{
   .bottom-sub-btns .sub-btn{
     padding:6px 8px;
     font-size:10px;
+  }
+}
+/* v2.25.1: 폴드5 펼친 세로(680px 이상 세로) 날개 카드 — 행이 길어져도 카드가 늘어지지 않게 200px 상한 · 행 안에서 수직 중앙 정렬 */
+@media (min-width: 680px) and (orientation: portrait){
+  .stat-card{
+    align-self:center;
+    width:100%;
+    height:100%;
+    max-height:200px;
   }
 }
 /* ── 가상 사운드 원형 웨이브폼 버튼 (계기판 우하단 코너 독립 배치) ── */
@@ -1971,18 +1998,24 @@ function clearSparks() {
   scheduleSparkRender();
 }
 
-// 데모 모드: 스파크라인이 바로 보이도록 완만한 초기 곡선 30점을 심는다(끝값은 데모 시작값과 이어지게).
+// 데모 모드: 스파크라인이 바로 보이도록 v2.25.1 리얼 시뮬레이션의 "직전 15초" 추세 30점을 심는다.
+//   끝값은 데모 시작값(냉각수 72℃ · 오일 76℃ · 배터리 14.2V · 외기 -2.4℃)과 정확히 이어진다.
+//   냉각수·오일은 단조 상승(점점 완만해지는 가열 곡선), 배터리는 미세 잡음 + 부하 순간 강하 1회,
+//   외기는 겨울 아침의 무감한 표류 — 톱니·사인 랩 없음.
 function seedDemoSparks() {
   const n = 30;
-  const ramp = (from, to, power) => Array.from({ length: n }, (_, i) => {
-    const t = i / (n - 1);
-    return from + (to - from) * (1 - Math.pow(1 - t, power));
+  const warm = (from, to, k) => Array.from({ length: n }, (_, i) => {
+    const u = i / (n - 1);
+    return to - (to - from) * (Math.exp((1 - u) * k) - 1) / (Math.exp(k) - 1);
   });
-  const ripple = (arr, amp, freq) => arr.map((v, i) => v + Math.sin(i * freq) * amp);
-  spark.coolant.pts = ripple(ramp(43, 54, 2.4), 0.22, 0.6);
-  spark.oil.pts = ripple(ramp(69, 87, 2.0), 0.3, 0.5);
-  spark.battery.pts = Array.from({ length: n }, (_, i) => 13.82 + Math.sin(i * 0.55) * 0.06 + (i % 7 === 0 ? 0.04 : 0));
-  spark.outside.pts = ripple(ramp(-4.6, -2.4, 1.3), 0.1, 0.7);
+  const hash01 = i => { const x = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+  spark.coolant.pts = warm(67.4, 72, 1.6);
+  spark.oil.pts = warm(66.5, 76, 1.5);
+  spark.battery.pts = Array.from({ length: n }, (_, i) => {
+    const dip = (i >= 8 && i <= 13) ? 0.36 * Math.pow(Math.sin(Math.PI * (i - 8) / 5), 2) : 0; // 전기부하 순간 강하 1회
+    return 14.21 + (hash01(i) - 0.5) * 0.05 - dip;
+  });
+  spark.outside.pts = Array.from({ length: n }, (_, i) => -2.5 + 0.1 * (i / (n - 1)) + 0.012 * Math.sin(i * 0.9));
   const now = performance.now();
   for (const key in spark) {
     const pts = spark[key].pts;
@@ -2808,9 +2841,115 @@ function disconnectBLE() {
 }
 
 // --- 7. DEMO 모드 (시뮬레이터) ---
+// v2.25.1: 랜덤·톱니 데모를 "실제 주행"처럼 물리적으로 일관된 시나리오로 교체.
+//   · 속도(64초 한 바퀴): 정지(0~3s) → 0→60 가속 → 60→64 → 64→81 추월 가속 → 75~81 크루즈 →
+//     81→24 코스팅 감속 → 24→0 정지 → 정지 아이들(56~64s). 모든 구간이 smoothstep이라 이음매가 매끄럽다.
+//   · 변속: 속도 임계(업 19/37/56/74 km/h, 다운 15/33/52/70) 기반 5단 + 변속 시 0.35초 RPM 블렌딩.
+//   · 부스트: 스로틀·RPM에서 목표값을 계산해 터보 랙(상승 0.5초·하강 0.3초)으로 추종, 코스팅이면 0.00 bar로 수렴.
+//   · 부하: 스로틀 중심 + 회전수 보정(최대 ~80%, 경고 임계 85% 아래).
+//   · 냉각수 72→89℃ 단조 상승(τ 18s) 후 서모스탯 플래토 ±0.55℃, 오일 76→95℃ 열지연(τ 24s) 후 ±1℃ — 되돌아가는 톱니 없음.
+//   · 배터리: 알터네이터 14.2V 미세 랜덤워크(±0.04V) + 19초마다 전기부하 순간 강하(13.8V) — 주기 사인파 없음.
+//   · 외기: 겨울 아침 -2.35℃ 부근 무감한 표류(-2.5~-2.2℃) — 날씨 배지·아이스 블루(≤3℃) 유지.
+//   · 과열 경고 적색 스파이크(구 104℃ 냉각수 · 129℃ 오일)는 데모에서 제거. 경고 CSS·임계 로직은 그대로.
 let demoActive = false;
 let demoTimer = null;
-let demoPhase = 0;
+
+const DEMO_CYCLE_S = 64;
+const DEMO_GEAR_RATIO = [122, 63, 41, 29, 21.5];      // 기어별 rpm/km/h (5단)
+const DEMO_UP_SHIFT = [19, 37, 56, 74];               // 가속 중 업시프트 속도 (4→5는 크루즈 75~81과 겹치지 않게 74)
+const DEMO_DOWN_SHIFT = [15, 33, 52, 70];             // 감속 중 다운시프트 속도(히스테리시스)
+
+function demoEase(u) { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }
+function demoSeg(t, a, b, v0, v1) { return v0 + (v1 - v0) * demoEase((t - a) / (b - a)); }
+function demoSpeedAt(t) {
+  t = ((t % DEMO_CYCLE_S) + DEMO_CYCLE_S) % DEMO_CYCLE_S;
+  if (t < 3) return 0;
+  if (t < 11) return demoSeg(t, 3, 11, 0, 60);
+  if (t < 14) return demoSeg(t, 11, 14, 60, 64);
+  if (t < 19) return demoSeg(t, 14, 19, 64, 81);
+  if (t < 36) return 78 + 3 * Math.cos(2 * Math.PI * (t - 19) / 17);   // 크루즈 75~81
+  if (t < 52) return demoSeg(t, 36, 52, 81, 24);                        // 코스팅 감속
+  if (t < 56) return demoSeg(t, 52, 56, 24, 0);                         // 정지
+  return 0;
+}
+function demoGearFor(v, accelerating) {
+  const th = accelerating ? DEMO_UP_SHIFT : DEMO_DOWN_SHIFT;
+  let g = 0;
+  while (g < th.length && v >= th[g]) g++;
+  return g + 1;
+}
+
+function createDemoSim() {
+  const sim = {
+    t: 0, gear: 1, rpm: 800, rpmShiftFrom: 800, rpmShiftT: 1,
+    thr: 0, thrOil: 0, boost: 0, load: 18, voltNoise: 0
+  };
+  function step(dt) {
+    dt = Math.max(0.001, Math.min(0.5, dt || 0.06));
+    sim.t += dt;
+    const t = sim.t;
+
+    // 1) 속도·가속도 (계획된 주행 시나리오)
+    const speed = demoSpeedAt(t);
+    const a = (demoSpeedAt(t + 0.08) - demoSpeedAt(t - 0.08)) / 0.16;   // km/h per s
+    const v = Math.max(0, speed);
+
+    // 2) 스로틀: 가속 수요를 그 차속의 최대 가속 능력으로 나눈 0~1. 감속·코스팅 = 0
+    let thrTarget = 0;
+    if (a > 0.08) thrTarget = Math.max(0, Math.min(1, a / (12.5 / (1 + v / 95))));
+    sim.thr += (thrTarget - sim.thr) * (1 - Math.exp(-dt / 0.14));
+
+    // 3) 기어·RPM (변속 시 0.35초 부드럽게 블렌딩, 10 km/h 미만은 클러치 미끄러짐 → 아이들 800)
+    const gear = demoGearFor(v, a >= 0);
+    if (gear !== sim.gear) {
+      sim.rpmShiftFrom = sim.rpm;
+      sim.rpmShiftT = 0;
+      sim.gear = gear;
+    }
+    const geared = 780 + v * DEMO_GEAR_RATIO[gear - 1];
+    const clutch = Math.max(0, Math.min(1, (v - 3) / 7));
+    let rpmTarget = 800 + (geared - 800) * demoEase(clutch);
+    if (v < 1) rpmTarget = 800 + 6 * Math.sin(t * 2.1);   // 정차 아이들 미세 맥동
+    if (sim.rpmShiftT < 0.35) {
+      sim.rpmShiftT += dt;
+      sim.rpm = sim.rpmShiftFrom + (rpmTarget - sim.rpmShiftFrom) * demoEase(sim.rpmShiftT / 0.35);
+    } else {
+      sim.rpm = rpmTarget;
+    }
+
+    // 4) 부스트: 스로틀·RPM 목표값 + 터보 랙(상승 0.5초·하강 0.3초) → 코스팅 시 0.00 bar로 수렴
+    const rpmN = Math.max(0, Math.min(1, (sim.rpm - 1000) / 2200));
+    const boostTarget = sim.thr > 0.03 ? 0.92 * Math.pow(sim.thr, 0.72) * (0.45 + 0.55 * rpmN) : 0;
+    const tauB = boostTarget > sim.boost ? 0.5 : 0.3;
+    sim.boost += (boostTarget - sim.boost) * (1 - Math.exp(-dt / tauB));
+    if (sim.boost < 0.004) sim.boost = 0;
+
+    // 5) 엔진 부하(%): 스로틀 중심 + 회전수 보정 + 정차 아이들 공기(경고 임계 85% 아래로 유지)
+    const loadTarget = 13 + 62 * sim.thr + 6 * rpmN + (v < 2 && sim.thr < 0.05 ? 5 : 0);
+    sim.load += (loadTarget - sim.load) * (1 - Math.exp(-dt / 0.18));
+
+    // 6) 냉각수: 72℃ → 89℃ 단조 상승(τ 18초) 후 서모스탯 플래토 ±0.55℃ (되돌아가는 절벽 없음)
+    const coolantDrift = 0.55 * Math.sin(2 * Math.PI * t / 41) * (1 - Math.exp(-t / 22));
+    const coolant = 89 + coolantDrift - (89 - 72) * Math.exp(-t / 18);
+
+    // 7) 오일 온도: 냉각수보다 열지연(τ 24초)으로 76℃ → 95℃, 가속 부하에 ±0.8℃ 미세 상승
+    sim.thrOil += (sim.thr - sim.thrOil) * (1 - Math.exp(-dt / 4.0));
+    const oilDrift = 0.35 * Math.sin(2 * Math.PI * t / 53) * (1 - Math.exp(-t / 26)) + 0.75 * sim.thrOil;
+    const oil = 95 + oilDrift - (95 - 76) * Math.exp(-t / 24);
+
+    // 8) 배터리: 알터네이터 14.2V + 미세 랜덤워크(±0.04V) + 19초마다 전기부하 순간 강하(13.8V)
+    sim.voltNoise = Math.max(-0.04, Math.min(0.04, (sim.voltNoise + (Math.random() - 0.5) * 0.022) * 0.96));
+    const dipPhase = ((t - 9) % 19 + 19) % 19;   // 9·28·47초에서 2.6초간
+    const dip = dipPhase < 2.6 ? 0.40 * Math.pow(Math.sin(Math.PI * dipPhase / 2.6), 2) : 0;
+    const volt = 14.22 + sim.voltNoise - dip - 0.015 * sim.thr;
+
+    // 9) 외기: 겨울 아침 -2.35℃ 부근을 아주 느리게 표류(-2.5 ~ -2.2℃)
+    const outside = -2.35 + 0.15 * Math.sin(2 * Math.PI * t / 140);
+
+    return { t, speed, gear, rpm: sim.rpm, boost: sim.boost, load: sim.load, coolant, oil, volt, outside, thr: sim.thr };
+  }
+  return { step, get t() { return sim.t; } };
+}
 
 function startDemo() {
   if (connected) disconnectBLE();
@@ -2823,61 +2962,21 @@ function startDemo() {
   $('modalDemoBtn').textContent = 'DEMO MODE: ON';
   $('modalDemoBtn').classList.add('is-active');
 
-  let currentSpeed = 0;
-  let currentRpm = 850;
-  let targetSpeed = 0;
-  let gear = 1;
-  let coolantSim = 54;
-  let oilSim = 95;
-  let voltSim = 12.3;
-
+  const sim = createDemoSim();
+  let lastNow = performance.now();
   demoTimer = setInterval(() => {
-    demoPhase += 0.05;
-
-    const cycle = Math.sin(demoPhase * 0.4);
-    if (cycle > 0) {
-      targetSpeed = 40 + cycle * 125;
-    } else {
-      targetSpeed = 20 + Math.abs(cycle) * 35;
-    }
-    currentSpeed += (targetSpeed - currentSpeed) * 0.08;
-
-    if (currentSpeed < 30) {
-      gear = 1;
-      currentRpm = 1000 + currentSpeed * 90;
-    } else if (currentSpeed < 65) {
-      gear = 2;
-      currentRpm = 1800 + (currentSpeed - 30) * 80;
-    } else if (currentSpeed < 105) {
-      gear = 3;
-      currentRpm = 2200 + (currentSpeed - 65) * 75;
-    } else {
-      gear = 4;
-      currentRpm = 2800 + (currentSpeed - 105) * 60;
-    }
-    if (cycle > 0.8) currentRpm = Math.min(7600, currentRpm + 1800);
-
-    const boostSim = Math.max(0, (currentRpm > 3000 ? (currentRpm - 2500) / 3800 : 0.1) * (cycle > 0 ? 1.25 : 0.2));
-
-    coolantSim += 0.08;
-    if (coolantSim > 105) coolantSim = 88;
-
-    oilSim = coolantSim + 33; // 121도 점등 시뮬레이션
-    if (oilSim > 130) oilSim = 98;
-
-    voltSim = 13.8 + Math.sin(demoPhase) * 0.3;
-    const loadSim = Math.min(96, Math.max(18, (currentRpm / 7500) * 100));
-    // v2.25.0: 데모 외기온 — 영하권을 완만하게 흐르는 샘플값(날씨 배지 · 아이스 블루 상태 확인용)
-    const outsideSim = -2.4 + Math.sin(demoPhase * 0.1) * 0.5;
-
-    updateSpeed(currentSpeed);
-    updateRpm(currentRpm);
-    updateBoost(boostSim);
-    updateCoolant(coolantSim);
-    updateOilTemp(oilSim);
-    updateBattery(voltSim);
-    updateEngineLoad(loadSim);
-    updateOutside(outsideSim, 'weather');
+    const now = performance.now();
+    const dt = Math.max(0.01, Math.min(0.5, (now - lastNow) / 1000));
+    lastNow = now;
+    const s = sim.step(dt);
+    updateSpeed(s.speed);
+    updateRpm(s.rpm);
+    updateBoost(s.boost);
+    updateCoolant(s.coolant);
+    updateOilTemp(s.oil);
+    updateBattery(s.volt);
+    updateEngineLoad(s.load);
+    updateOutside(s.outside, 'weather');
   }, 60);
 }
 
@@ -3721,6 +3820,13 @@ window.__obdSparkTest = {
     badge: $('outsideSrc') ? $('outsideSrc').textContent : '', cardClass: $('cardOutside') ? $('cardOutside').className : '',
     valueText: $('valOutside') ? $('valOutside').textContent : ''
   }))
+};
+
+// 테스트용 노출 (v2.25.1 리얼 데모 시나리오 — UI 없이 같은 step()을 고정 dt로 끝까지 재생해 검증)
+window.__obdDemoTest = {
+  cycleSec: DEMO_CYCLE_S,
+  speedAt: demoSpeedAt,
+  createSim: createDemoSim
 };
 
 // --- 8. 화면 유지(WakeLock) & 풀스크린 & 제어 루틴 ---
