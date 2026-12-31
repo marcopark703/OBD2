@@ -4144,7 +4144,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     </section>
 
     <section class="vs-panel">
-      <div class="vs-head"><h3>음색 프리셋</h3><span>5 STYLES · CLEAN &amp; BALANCED</span></div>
+      <div class="vs-head"><h3>음색 프리셋</h3><span>6 STYLES · CLEAN &amp; BALANCED</span></div>
       <div class="vs-presets" id="vsPresets">
         <button class="vs-card selected" type="button" data-vs-preset="avas">
           <span class="vs-media">
@@ -4181,6 +4181,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
           </span>
           <span class="vs-card-body"><b>Harley V-Twin</b><small>90° V트윈 물리 엔진 · 크루저 5단 변속/코스팅</small></span>
         </button>
+        <button class="vs-card" type="button" data-vs-preset="retro">
+          <span class="vs-media">
+            <span class="vs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7.5" width="19" height="9.5" rx="4.5"/><path d="M6.5 11v4"/><path d="M4.5 13h4"/><circle cx="15.2" cy="11.7" r=".95" fill="currentColor" stroke="none"/><circle cx="17.8" cy="13.3" r=".95" fill="currentColor" stroke="none"/></svg></span>
+            <img src="./assets/preset-retro.png" alt="8-Bit Retro Racer">
+          </span>
+          <span class="vs-card-body"><b>8-Bit Retro Racer</b><small>오리지널 칩튠 엔진 · 속도 연동 아케이드 아르페지오</small></span>
+        </button>
       </div>
     </section>
 
@@ -4191,7 +4198,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   </div>
 </div>
 
-<script src="./sound-engine.js?v=2.25.3"></script>
+<script src="./sound-engine.js?v=2.26.0"></script>
 <script>
 (() => {
   const S = window.VirtualDriveSound;
@@ -4207,12 +4214,12 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const badge = document.getElementById('vsObdBadge');
   const badgeTxt = document.getElementById('vsObdText');
 
-  // v2.13.1: the demo is one shared 22 s curve for all 5 presets — the button text never changes per preset.
+  // v2.13.1: the demo is one shared 22 s curve for all presets (01–06) — the button text never changes per preset.
   const DEMO_LABEL_IDLE = '시연 (저속 → 가속 → 항속 → 재가속 → 천천히 정차)';
   const DEMO_LABEL_BUSY = '시연 중 (저속 → 가속 → 항속 → 재가속 → 천천히 정차)…';
   function demoLabels() { return [DEMO_LABEL_IDLE, DEMO_LABEL_BUSY]; }
 
-  // v2.25.3: concise power subtitle — 04/05 idle immediately, 01–03 wake once the car moves.
+  // v2.25.3: concise power subtitle — 04/05 idle immediately, 01–03 (and v2.26.0 06 retro) wake once the car moves.
   function powerNote(st) {
     if (!st.power) return 'OFF';
     if (st.preset === 'v8' || st.preset === 'harley') return 'ON · 아이들 대기';
