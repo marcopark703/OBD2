@@ -410,7 +410,7 @@ header{
 .stat-card.state-ice .card-title{ color:#8fd0f5; }
 .stat-card.state-ice .val-num{ color:#6ec8ff; }
 .stat-card.state-ice .spark{ color:#6ec8ff; }
-/* 외기온 출처 배지 (OBD / 날씨) · 카드 상단 아이콘 */
+/* v2.25.2: 외기온 출처 배지(OBD만) · WMO 날씨 아이콘 · 카드 상단 아이콘 */
 .card-head{
   display:flex;
   align-items:center;
@@ -466,7 +466,6 @@ header{
 }
 .source-badge:empty{ display:none; }
 .source-badge.is-obd{ color:var(--accent); border-color:rgba(0,229,199,0.3); }
-.source-badge.is-weather{ color:#8fb8d6; border-color:rgba(110,200,255,0.28); }
 
 /* Exception-based 상태 반응 클래스 */
 .stat-card.state-warn{
@@ -510,6 +509,14 @@ header{
 .ambient-clock{display:block;text-align:center}
 .ambient-time{font-size:clamp(58px,12vw,104px);font-weight:250;letter-spacing:-.075em;line-height:.95;font-variant-numeric:tabular-nums}
 .ambient-date{margin-top:13px;font-size:11px;font-weight:500;letter-spacing:.22em;color:rgba(220,245,232,.72)}
+/* v2.25.2: 날짜 바로 아래 날씨 아이콘 + 외기온 (조용한 한 줄, 온도 없으면 숨김) */
+.ambient-weather{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-top:clamp(8px,1.3vh,13px);font-size:clamp(12.5px,1.6vh,14px);font-weight:400;letter-spacing:.04em;line-height:1;font-variant-numeric:tabular-nums;color:rgba(224,246,238,.82);transition:color .3s ease,opacity .3s ease}
+.ambient-weather[hidden]{display:none}
+.ambient-weather.is-ice{color:rgba(143,208,245,.88)}
+.ambient-wico{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;flex:0 0 auto}
+.ambient-wico svg{width:100%;height:100%;display:block}
+.ambient-wico .ico-flake{opacity:0;transition:opacity .3s ease}
+.ambient-weather.is-ice .ambient-wico .ico-flake{opacity:1}
 .ambient-metrics{display:flex;align-items:flex-end;justify-content:space-between;font-variant-numeric:tabular-nums}
 .ambient-metric{font-size:clamp(44px,9vw,76px);font-weight:250;letter-spacing:-.065em;line-height:1;white-space:nowrap}
 .ambient-metric.right{font-size:clamp(38px,7.8vw,66px);text-align:right}
@@ -518,7 +525,7 @@ body.ambient-fullscreen .visualizer-box,
 body.ambient-expanded .visualizer-box{position:fixed;inset:0;z-index:10000;width:100vw;height:100vh;height:100dvh;border:0;border-radius:0;box-shadow:none}
 body.ambient-fullscreen .ambient-overlay,
 body.ambient-expanded .ambient-overlay{display:flex}
-@media (orientation:landscape){.ambient-overlay{padding:5vh 6vw}.ambient-time{font-size:clamp(48px,9vw,78px)}.ambient-date{margin-top:8px}.ambient-metric{font-size:clamp(38px,7vw,62px)}.ambient-metric.right{font-size:clamp(34px,6.2vw,56px)}}
+@media (orientation:landscape){.ambient-overlay{padding:5vh 6vw}.ambient-time{font-size:clamp(48px,9vw,78px)}.ambient-date{margin-top:8px}.ambient-weather{margin-top:7px;font-size:12.5px}.ambient-metric{font-size:clamp(38px,7vw,62px)}.ambient-metric.right{font-size:clamp(34px,6.2vw,56px)}}
 /* 6. 하단 컨트롤 바 (연결 시 자동 숨김) */
 .bottom-controls{
   flex:0 0 auto;
@@ -1417,13 +1424,13 @@ body.is-connected .bottom-controls{
       </svg>
     </div>
 
-    <!-- [OUTSIDE 카드] v2.25.0 외기온 — OBD 0146 최우선 · Open-Meteo 날씨 폴백 · 3°C 이하 아이스 블루/눈꽃 -->
+    <!-- [OUTSIDE 카드] v2.25.2 외기온 — OBD 0146 최우선 · Open-Meteo(WMO weather_code) 폴백 · WMO 아이콘 · 3°C 이하 아이스 블루 -->
     <div class="stat-card card-outside has-spark" id="cardOutside">
       <div class="card-head">
         <span class="card-title">OUTSIDE</span>
         <span class="card-head-right">
           <span class="source-badge" id="outsideSrc" aria-hidden="true"></span>
-          <span class="card-ico" aria-hidden="true">
+          <span class="card-ico" id="outsideIco" data-kind="thermo" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9.4 13.6V5.2a1.5 1.5 0 0 1 3 0v8.4"/>
               <circle cx="10.9" cy="16.1" r="2.6"/>
@@ -1467,7 +1474,14 @@ body.is-connected .bottom-controls{
   <div class="visualizer-box" id="visualizerBox" role="button" tabindex="0" aria-label="앰비언트 비주얼라이저 전체화면 전환">
     <canvas id="vizCanvas"></canvas>
     <div class="ambient-overlay">
-      <header class="ambient-clock"><div class="ambient-time" id="ambientTime">--:--</div><div class="ambient-date" id="ambientDate">---</div></header>
+      <header class="ambient-clock">
+        <div class="ambient-time" id="ambientTime">--:--</div>
+        <div class="ambient-date" id="ambientDate">---</div>
+        <div class="ambient-weather" id="ambientWeather" hidden>
+          <span class="ambient-wico" id="ambientWeatherIco" aria-hidden="true"></span>
+          <span class="ambient-wtemp" id="ambientWeatherTemp"></span>
+        </div>
+      </header>
       <footer class="ambient-metrics">
         <div class="ambient-metric"><span id="ambientSpeed">0</span><span class="ambient-unit">km</span></div>
         <div class="ambient-metric right"><span id="ambientRpm">0</span><span class="ambient-unit">rpm</span></div>
@@ -1589,7 +1603,9 @@ const vizCtx = vizCanvas.getContext('2d',{alpha:false});
 let currentIntensity = 0.35;
 let liveRpm = 0, liveSpeed = 0, liveCoolant = null;
 let liveOilTemp = null, liveLoad = null, liveVoltage = null, liveBoost = null;
-let liveOutside = null; // v2.25.0: 외기온 (OBD 0146 또는 Open-Meteo 폴백)
+let liveOutside = null; // v2.25.2: 외기온 (OBD 0146 또는 Open-Meteo 폴백)
+let liveOutsideSource = null;      // 'obd' | 'weather' | null
+let liveOutsideWeatherCode = null; // Open-Meteo WMO weather_code (출처가 weather일 때만)
 let ambientParticles = [], ambientPhase = 0, ambientLast = 0, ambientFrame = 0;
 let vizCol = {r:145,g:151,b:158};
 const telemetryChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('essenza-obd-telemetry') : null;
@@ -2026,17 +2042,50 @@ function seedDemoSparks() {
   scheduleSparkRender();
 }
 
-// --- 5.6 v2.25.0 외기온 (OUTSIDE) ---
+// --- 5.6 v2.25.2 외기온 (OUTSIDE) + WMO 날씨 아이콘 ---
 //   우선순위 1: OBD-II 표준 PID 0146 (Ambient Air Temp, A - 40 °C, 유효 -40..80 °C) — 느린 층에서 30 s마다.
-//   우선순위 2: 0146 미지원/무응답 시 Open-Meteo 현재 기온을 10분마다.
+//   우선순위 2: 0146 미지원/무응답 시 Open-Meteo 현재 기온·weather_code를 10분마다.
 //     위치: navigator.geolocation(최대 10분 캐시, 8초 타임아웃) → 실패/거부 시 localStorage(obd_last_geo) 마지막 좌표.
 //     성공한 좌표는 obd_last_geo에 저장. 거부·오류는 콘솔에 반복 출력하지 않고 조용히 폴백한다.
+//   표시: 카드의 '날씨' 글자 배지 대신 WMO weather_code에 맞는 미니멀 모노크롬 SVG 아이콘(15px).
 const OUTSIDE_PID_EVERY_MS = 30000;
 const OUTSIDE_PID_FAIL_LIMIT = 2;
 const WEATHER_REFRESH_MS = 600000;
 const GEO_STORAGE_KEY = 'obd_last_geo';
-const OUTSIDE_STATE = { obdFails: 0, obdUnsupported: false, obdVal: null, weatherVal: null };
+const OUTSIDE_STATE = { obdFails: 0, obdUnsupported: false, obdVal: null, weatherVal: null, weatherCode: null };
 let weatherTimer = null, weatherBusy = false;
+
+// WMO weather_code → 아이콘 키 (Open-Meteo 문서 기준)
+function wmoKind(code) {
+  if (code === null || code === undefined || code === '') return null;
+  const c = Number(code);
+  if (!Number.isFinite(c)) return null;
+  if (c === 0) return 'clear';
+  if (c === 1 || c === 2) return 'partly';
+  if (c === 3) return 'cloudy';
+  if (c === 45 || c === 48) return 'fog';
+  if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || (c >= 95 && c <= 99)) return 'rain';
+  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'snow';
+  return null;
+}
+// 15px에서도 또렷한 최소 모노크롬 아이콘 몸체 (viewBox 0 0 24 24, stroke 1.6)
+const WEATHER_ICON_BODY = {
+  clear: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  partly: '<path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41"/><path d="M15.95 12.65a4 4 0 0 0-5.93-4.13"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+  cloudy: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  fog: '<path d="M4 9h16M3 13h18M6 17h12"/>',
+  rain: '<path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.24"/><path d="M16 14v6M8 14v6M12 16v6"/>',
+  snow: '<path d="M2 12h20M12 2v22"/><path d="m20 16-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/>',
+  thermo: '<path d="M9.4 13.6V5.2a1.5 1.5 0 0 1 3 0v8.4"/><circle cx="10.9" cy="16.1" r="2.6"/><path class="ico-flake" d="M18.6 4.4v5M16.4 5.65l4.4 2.5M20.8 5.65l-4.4 2.5"/>'
+};
+function weatherIconSvg(kind) {
+  const body = WEATHER_ICON_BODY[kind] || WEATHER_ICON_BODY.thermo;
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+}
+function outsideIconKind(src, code) {
+  if (src !== 'weather') return 'thermo';
+  return wmoKind(code) || 'thermo';
+}
 
 function readSavedGeo() {
   try {
@@ -2075,14 +2124,16 @@ function resolveGeo() {
   });
 }
 
-async function fetchWeatherTemp(geo) {
+async function fetchWeather(geo) {
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(geo.lat) +
-    '&longitude=' + encodeURIComponent(geo.lon) + '&current=temperature_2m';
+    '&longitude=' + encodeURIComponent(geo.lon) + '&current=temperature_2m,weather_code';
   const resp = await fetch(url, { cache: 'no-store' });
   if (!resp.ok) throw new Error('open-meteo http ' + resp.status);
   const json = await resp.json();
-  const t = json && json.current ? Number(json.current.temperature_2m) : NaN;
-  return Number.isFinite(t) ? t : null;
+  const cur = json && json.current ? json.current : null;
+  const t = cur ? Number(cur.temperature_2m) : NaN;
+  const c = cur && cur.weather_code !== null && cur.weather_code !== undefined ? Number(cur.weather_code) : NaN;
+  return { temp: Number.isFinite(t) ? t : null, code: Number.isFinite(c) ? c : null };
 }
 
 async function refreshWeatherTemp(force) {
@@ -2092,10 +2143,11 @@ async function refreshWeatherTemp(force) {
   try {
     const geo = await resolveGeo();
     if (!geo || !live()) return;
-    const t = await fetchWeatherTemp(geo);
-    if (t === null || !live()) return;
-    OUTSIDE_STATE.weatherVal = t;
-    if (OUTSIDE_STATE.obdVal === null) updateOutside(t, 'weather');
+    const w = await fetchWeather(geo);
+    if (!w || w.temp === null || !live()) return;
+    OUTSIDE_STATE.weatherVal = w.temp;
+    OUTSIDE_STATE.weatherCode = w.code;
+    if (OUTSIDE_STATE.obdVal === null) updateOutside(w.temp, 'weather', w.code);
   } catch (e) {
     // 날씨 조회 실패는 조용히 무시하고 다음 주기에 다시 시도한다.
   } finally {
@@ -2113,6 +2165,7 @@ function stopWeatherFallback() {
   if (weatherTimer) { clearInterval(weatherTimer); weatherTimer = null; }
   weatherBusy = false;
   OUTSIDE_STATE.weatherVal = null;
+  OUTSIDE_STATE.weatherCode = null;
 }
 
 function resetOutsideSession() {
@@ -2124,24 +2177,52 @@ function resetOutsideSession() {
   clearSparks();
 }
 
-function updateOutside(temp, src) {
+function updateOutside(temp, src, code) {
   const valid = temp !== null && temp !== undefined && Number.isFinite(Number(temp));
+  const srcNorm = valid && (src === 'obd' || src === 'weather') ? src : null;
+  const codeNorm = srcNorm === 'weather' && code !== null && code !== undefined && code !== '' && Number.isFinite(Number(code)) ? Number(code) : null;
   liveOutside = valid ? Number(temp) : null;
+  liveOutsideSource = srcNorm;
+  liveOutsideWeatherCode = codeNorm;
   publishTelemetry();
   const valEl = $('valOutside');
   if (valEl) valEl.textContent = valid ? String(Math.round(liveOutside)) : '--';
+  // v2.25.2: 한글 '날씨' 배지 제거 — OBD 0146이 직접 준 값일 때만 작은 OBD 배지를 남긴다.
   const badge = $('outsideSrc');
   if (badge) {
-    const label = valid ? (src === 'obd' ? 'OBD' : src === 'weather' ? '날씨' : '') : '';
+    const label = valid && srcNorm === 'obd' ? 'OBD' : '';
     if (badge.textContent !== label) badge.textContent = label;
-    badge.className = 'source-badge' + (label === 'OBD' ? ' is-obd' : label === '날씨' ? ' is-weather' : '');
+    badge.className = 'source-badge' + (label === 'OBD' ? ' is-obd' : '');
   }
+  const ice = valid && liveOutside <= 3;
   const card = $('cardOutside');
-  if (card) {
-    card.classList.remove('state-ice');
-    if (valid && liveOutside <= 3) card.classList.add('state-ice');
+  if (card) card.classList.toggle('state-ice', ice);
+  const kind = outsideIconKind(srcNorm, codeNorm);
+  const ico = $('outsideIco');
+  if (ico && ico.dataset.kind !== kind) {
+    ico.innerHTML = weatherIconSvg(kind);
+    ico.dataset.kind = kind;
   }
+  updateVizWeather();
   if (valid) sparkPush('outside', liveOutside, demoActive ? SPARK_DEMO_MS : 0);
+}
+
+// v2.25.2: 풀스크린 비주얼라이저 시계·날짜 아래 조용한 날씨 아이콘 + 외기온 한 줄. 온도가 없으면 숨긴다.
+function updateVizWeather() {
+  const row = $('ambientWeather');
+  if (!row) return;
+  const valid = liveOutside !== null && Number.isFinite(Number(liveOutside));
+  if (!valid) { row.hidden = true; return; }
+  const kind = outsideIconKind(liveOutsideSource, liveOutsideWeatherCode);
+  const ico = $('ambientWeatherIco');
+  if (ico && ico.dataset.kind !== kind) {
+    ico.innerHTML = weatherIconSvg(kind);
+    ico.dataset.kind = kind;
+  }
+  const tempEl = $('ambientWeatherTemp');
+  if (tempEl) tempEl.textContent = String(Math.round(liveOutside)) + '°C';
+  row.classList.toggle('is-ice', liveOutside <= 3);
+  row.hidden = false;
 }
 
 // --- 6. BLE OBD-II 통신 및 상태 관리 ---
@@ -2714,11 +2795,11 @@ async function poll() {
       OUTSIDE_STATE.obdFails++;
       if (OUTSIDE_STATE.obdFails >= OUTSIDE_PID_FAIL_LIMIT) {
         OUTSIDE_STATE.obdUnsupported = true;
-        log('외기온 PID 0146 미지원 — Open-Meteo 날씨 폴백 사용');
+        log('외기온 PID 0146 미지원 — Open-Meteo 폴백 사용');
       }
       if (OUTSIDE_STATE.obdVal === null) {
         startWeatherFallback();
-        if (OUTSIDE_STATE.weatherVal !== null) updateOutside(OUTSIDE_STATE.weatherVal, 'weather');
+        if (OUTSIDE_STATE.weatherVal !== null) updateOutside(OUTSIDE_STATE.weatherVal, 'weather', OUTSIDE_STATE.weatherCode);
       }
     } };
   const slowTasks = [mapTask, coolantTask, oilTask, batteryTask, baroTask, outsideTask];
@@ -2849,7 +2930,7 @@ function disconnectBLE() {
 //   · 부하: 스로틀 중심 + 회전수 보정(최대 ~80%, 경고 임계 85% 아래).
 //   · 냉각수 72→89℃ 단조 상승(τ 18s) 후 서모스탯 플래토 ±0.55℃, 오일 76→95℃ 열지연(τ 24s) 후 ±1℃ — 되돌아가는 톱니 없음.
 //   · 배터리: 알터네이터 14.2V 미세 랜덤워크(±0.04V) + 19초마다 전기부하 순간 강하(13.8V) — 주기 사인파 없음.
-//   · 외기: 겨울 아침 -2.35℃ 부근 무감한 표류(-2.5~-2.2℃) — 날씨 배지·아이스 블루(≤3℃) 유지.
+//   · 외기: 겨울 아침 -2.35℃ 부근 무감한 표류(-2.5~-2.2℃) — WMO 눈(71) 아이콘·아이스 블루(≤3℃) 유지.
 //   · 과열 경고 적색 스파이크(구 104℃ 냉각수 · 129℃ 오일)는 데모에서 제거. 경고 CSS·임계 로직은 그대로.
 let demoActive = false;
 let demoTimer = null;
@@ -2976,7 +3057,7 @@ function startDemo() {
     updateOilTemp(s.oil);
     updateBattery(s.volt);
     updateEngineLoad(s.load);
-    updateOutside(s.outside, 'weather');
+    updateOutside(s.outside, 'weather', 71);   // v2.25.2: 12월 31일 안성 — WMO 71(약한 눈) 아이콘
   }, 60);
 }
 
@@ -3814,11 +3895,21 @@ window.__obdSparkTest = {
   refreshWeather: refreshWeatherTemp,
   setObdVal: v => { OUTSIDE_STATE.obdVal = v; },
   resetOutside: resetOutsideSession,
+  wmoKind,
+  weatherIconSvg,
+  updateVizWeather,
   getOutside: () => JSON.parse(JSON.stringify({
-    live: liveOutside, obdFails: OUTSIDE_STATE.obdFails, obdUnsupported: OUTSIDE_STATE.obdUnsupported,
-    obdVal: OUTSIDE_STATE.obdVal, weatherVal: OUTSIDE_STATE.weatherVal, weatherActive: !!weatherTimer,
+    live: liveOutside, source: liveOutsideSource, weatherCode: liveOutsideWeatherCode,
+    obdFails: OUTSIDE_STATE.obdFails, obdUnsupported: OUTSIDE_STATE.obdUnsupported,
+    obdVal: OUTSIDE_STATE.obdVal, weatherVal: OUTSIDE_STATE.weatherVal, weatherCodeState: OUTSIDE_STATE.weatherCode,
+    weatherActive: !!weatherTimer,
     badge: $('outsideSrc') ? $('outsideSrc').textContent : '', cardClass: $('cardOutside') ? $('cardOutside').className : '',
-    valueText: $('valOutside') ? $('valOutside').textContent : ''
+    valueText: $('valOutside') ? $('valOutside').textContent : '',
+    iconKind: $('outsideIco') ? ($('outsideIco').dataset.kind || '') : '',
+    vizHidden: $('ambientWeather') ? $('ambientWeather').hidden : null,
+    vizText: $('ambientWeatherTemp') ? $('ambientWeatherTemp').textContent : '',
+    vizKind: $('ambientWeatherIco') ? ($('ambientWeatherIco').dataset.kind || '') : '',
+    vizIce: $('ambientWeather') ? $('ambientWeather').classList.contains('is-ice') : false
   }))
 };
 
